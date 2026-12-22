@@ -1,0 +1,201 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "שער M-Bus קווי",
+        "menu_options": {
+          "tcp": "שער TCP",
+          "serial": "שער USB או חיבור טורי"
+        }
+      },
+      "tcp": {
+        "title": "חיבור דרך TCP",
+        "description": "יש להזין כתובת ופורט של שער M-Bus קווי שמעביר מסגרות ישירות ב־TCP.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "host": "כתובת IP או שם מארח",
+          "port": "פורט TCP שקוף"
+        }
+      },
+      "serial": {
+        "title": "חיבור טורי",
+        "description": "יש להזין את הנתיב של שער M-Bus קווי שמחובר ל־USB או לחיבור הטורי.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "serial_path": "נתיב ההתקן הטורי",
+          "baudrate": "קצב תקשורת טורית"
+        }
+      },
+      "reconfigure_tcp": {
+        "title": "עריכת שער TCP",
+        "description": "יש להזין כתובת ופורט של שער M-Bus קווי שמעביר מסגרות ישירות ב־TCP.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "host": "כתובת IP או שם מארח",
+          "port": "פורט TCP שקוף"
+        }
+      },
+      "reconfigure_serial": {
+        "title": "עריכת שער טורי",
+        "description": "יש להזין את הנתיב של שער M-Bus קווי שמחובר ל־USB או לחיבור הטורי.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "serial_path": "נתיב ההתקן הטורי",
+          "baudrate": "קצב תקשורת טורית"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "יש להזין שם.",
+      "invalid_host": "יש להזין כתובת IP או שם מארח תקין.",
+      "invalid_port": "יש להזין פורט בין 1 ל־65535.",
+      "invalid_serial_path": "יש להזין נתיב מקומי להתקן הטורי.",
+      "invalid_baudrate": "יש לבחור קצב תקשורת מהרשימה.",
+      "invalid_scan_interval": "יש להזין מרווח דגימה בין 300 ל־3600 שניות.",
+      "invalid_transport": "יש לבחור TCP או חיבור טורי."
+    },
+    "abort": {
+      "already_configured": "השער כבר מוגדר.",
+      "reconfigure_successful": "הגדרות השער עודכנו."
+    }
+  },
+  "config_subentries": {
+    "meter": {
+      "entry_type": "מונה",
+      "initiate_flow": {
+        "user": "הוספת מונה",
+        "reconfigure": "עריכת מונה"
+      },
+      "step": {
+        "user": {
+          "title": "הוספת מונה MULTICAL",
+          "data": {
+            "name": "שם המונה",
+            "model": "דגם Kamstrup",
+            "address": "כתובת M-Bus ראשית",
+            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)"
+          },
+          "data_description": {
+            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות."
+          }
+        },
+        "reconfigure": {
+          "title": "עריכת מונה MULTICAL",
+          "data": {
+            "name": "שם המונה",
+            "model": "דגם Kamstrup",
+            "address": "כתובת M-Bus ראשית",
+            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)"
+          },
+          "data_description": {
+            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "יש להזין שם.",
+        "invalid_address": "יש להזין כתובת ראשית בין 0 ל־250.",
+        "invalid_model": "יש לבחור MULTICAL 403 או MULTICAL 603.",
+        "invalid_mbus_id": "יש להזין עד שמונה ספרות עשרוניות.",
+        "duplicate_address": "הכתובת כבר מוגדרת בשער."
+      },
+      "abort": {
+        "reconfigure_successful": "הגדרות המונה עודכנו."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "אפשרויות השער",
+        "menu_options": {
+          "upload": "ייבוא אקסל"
+        }
+      },
+      "upload": {
+        "title": "טעינת רשימת מונים",
+        "description": "בגיליון הראשון יש להזין שם, כתובת ודגם. אפשר להוסיף מזהה M-Bus. {detail}",
+        "data": {
+          "workbook": "קובץ אקסל"
+        }
+      },
+      "preview": {
+        "title": "סקירת מונים",
+        "description": "כתובות שכבר הוגדרו אינן מוצעות לייבוא ({skipped}).",
+        "data": {
+          "meters": "מונים להוספה"
+        }
+      }
+    },
+    "error": {
+      "invalid_workbook": "לא ניתן לייבא את הקובץ. יש לבדוק את העמודות ואת שורות המונים.",
+      "invalid_selection": "יש לבחור מונה אחד לפחות שטרם נוסף."
+    },
+    "abort": {
+      "no_new_addresses": "כל הכתובות בקובץ כבר מוגדרות בשער.",
+      "meters_imported": "נוספו {count} מונים."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cooling_energy": {
+        "name": "אנרגיית קירור מצטברת"
+      },
+      "heating_energy": {
+        "name": "אנרגיית חימום מצטברת"
+      },
+      "thermal_power": {
+        "name": "הספק תרמי"
+      },
+      "volume": {
+        "name": "נפח מים"
+      },
+      "volume_flow": {
+        "name": "ספיקת מים"
+      },
+      "flow_temperature": {
+        "name": "טמפרטורת הלוך"
+      },
+      "return_temperature": {
+        "name": "טמפרטורת חזור"
+      },
+      "temperature_difference": {
+        "name": "הפרש טמפרטורות"
+      },
+      "operating_hours": {
+        "name": "שעות פעולה"
+      },
+      "error_hours": {
+        "name": "שעות תקלה"
+      },
+      "info_code": {
+        "name": "קוד אבחון של המונה"
+      },
+      "pressure_1": {
+        "name": "לחץ P1"
+      },
+      "pressure_2": {
+        "name": "לחץ P2"
+      },
+      "volume_2": {
+        "name": "נפח מים V2"
+      },
+      "volume_flow_2": {
+        "name": "ספיקת מים V2"
+      },
+      "temperature_3": {
+        "name": "טמפרטורה T3"
+      },
+      "temperature_4": {
+        "name": "טמפרטורה T4"
+      },
+      "poll_status": {
+        "name": "מצב דגימת M-Bus"
+      }
+    }
+  }
+}

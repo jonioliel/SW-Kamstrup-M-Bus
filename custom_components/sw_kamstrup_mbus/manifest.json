@@ -1,0 +1,19 @@
+{
+  "domain": "sw_kamstrup_mbus",
+  "name": "SW Kamstrup M-Bus",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "file_upload"
+  ],
+  "documentation": "https://github.com/jonioliel/SW-Kamstrup-M-Bus",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/jonioliel/SW-Kamstrup-M-Bus/issues",
+  "requirements": [
+    "defusedxml==0.7.1",
+    "openpyxl==3.1.5",
+    "pyserial==3.5"
+  ],
+  "version": "0.1.0"
+}

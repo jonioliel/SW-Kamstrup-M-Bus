@@ -1,0 +1,201 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Wired M-Bus master",
+        "menu_options": {
+          "tcp": "TCP gateway",
+          "serial": "USB or serial master"
+        }
+      },
+      "tcp": {
+        "title": "Connect over TCP",
+        "description": "Use the raw TCP endpoint of a wired M-Bus master.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "host": "Host or IP address",
+          "port": "Raw TCP port"
+        }
+      },
+      "serial": {
+        "title": "Connect over serial",
+        "description": "Use the device path of a wired USB or serial M-Bus master.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "serial_path": "Serial device path",
+          "baudrate": "Baud rate"
+        }
+      },
+      "reconfigure_tcp": {
+        "title": "Edit TCP gateway",
+        "description": "Use the raw TCP endpoint of a wired M-Bus master.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "host": "Host or IP address",
+          "port": "Raw TCP port"
+        }
+      },
+      "reconfigure_serial": {
+        "title": "Edit serial master",
+        "description": "Use the device path of a wired USB or serial M-Bus master.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "serial_path": "Serial device path",
+          "baudrate": "Baud rate"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Enter a name.",
+      "invalid_host": "Enter only a valid host or IP address.",
+      "invalid_port": "Enter a TCP port from 1 to 65535.",
+      "invalid_serial_path": "Enter a local serial device path.",
+      "invalid_baudrate": "Select a supported baud rate.",
+      "invalid_scan_interval": "Enter a polling interval from 300 to 3600 seconds.",
+      "invalid_transport": "Select TCP or serial."
+    },
+    "abort": {
+      "already_configured": "This master is already configured.",
+      "reconfigure_successful": "Gateway settings updated."
+    }
+  },
+  "config_subentries": {
+    "meter": {
+      "entry_type": "Meter",
+      "initiate_flow": {
+        "user": "Add meter",
+        "reconfigure": "Edit meter"
+      },
+      "step": {
+        "user": {
+          "title": "Add a MULTICAL meter",
+          "data": {
+            "name": "Meter name",
+            "model": "Kamstrup model",
+            "address": "Primary M-Bus address",
+            "mbus_id": "Expected M-Bus ID (optional)"
+          },
+          "data_description": {
+            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a MULTICAL meter",
+          "data": {
+            "name": "Meter name",
+            "model": "Kamstrup model",
+            "address": "Primary M-Bus address",
+            "mbus_id": "Expected M-Bus ID (optional)"
+          },
+          "data_description": {
+            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Enter a name.",
+        "invalid_address": "Enter a primary address from 0 to 250.",
+        "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
+        "invalid_mbus_id": "Enter up to eight decimal digits.",
+        "duplicate_address": "This address is already configured on the gateway."
+      },
+      "abort": {
+        "reconfigure_successful": "Meter settings updated."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Gateway options",
+        "menu_options": {
+          "upload": "Import Excel"
+        }
+      },
+      "upload": {
+        "title": "Load a meter roster",
+        "description": "First worksheet: name, address, model and optional mbus_id. {detail}",
+        "data": {
+          "workbook": "Excel file"
+        }
+      },
+      "preview": {
+        "title": "Review meters",
+        "description": "Addresses already configured are skipped ({skipped}).",
+        "data": {
+          "meters": "Meters to add"
+        }
+      }
+    },
+    "error": {
+      "invalid_workbook": "The selected workbook could not be imported. Check its format and rows.",
+      "invalid_selection": "Select at least one meter that is still eligible."
+    },
+    "abort": {
+      "no_new_addresses": "All addresses in the workbook are already on this gateway.",
+      "meters_imported": "Added {count} meters."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cooling_energy": {
+        "name": "Cooling energy"
+      },
+      "heating_energy": {
+        "name": "Heating energy"
+      },
+      "thermal_power": {
+        "name": "Thermal power"
+      },
+      "volume": {
+        "name": "Water volume"
+      },
+      "volume_flow": {
+        "name": "Water flow"
+      },
+      "flow_temperature": {
+        "name": "Supply temperature"
+      },
+      "return_temperature": {
+        "name": "Return temperature"
+      },
+      "temperature_difference": {
+        "name": "Temperature difference"
+      },
+      "operating_hours": {
+        "name": "Operating hours"
+      },
+      "error_hours": {
+        "name": "Hours in error"
+      },
+      "info_code": {
+        "name": "Meter info code"
+      },
+      "pressure_1": {
+        "name": "Pressure P1"
+      },
+      "pressure_2": {
+        "name": "Pressure P2"
+      },
+      "volume_2": {
+        "name": "Water volume V2"
+      },
+      "volume_flow_2": {
+        "name": "Water flow V2"
+      },
+      "temperature_3": {
+        "name": "Temperature T3"
+      },
+      "temperature_4": {
+        "name": "Temperature T4"
+      },
+      "poll_status": {
+        "name": "M-Bus poll status"
+      }
+    }
+  }
+}
