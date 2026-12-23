@@ -4,7 +4,8 @@
       "user": {
         "title": "שער M-Bus קווי",
         "menu_options": {
-          "tcp": "שער TCP",
+          "tcp": "שער TCP שקוף ל־M-Bus",
+          "etc_ii": "שער SATEC ETC II ‏(Modbus/TCP)",
           "serial": "שער USB או חיבור טורי"
         }
       },
@@ -21,6 +22,23 @@
           "port": "יש להזין את פורט ה־TCP שמוגדר בשער ה־M-Bus במצב העברה שקופה."
         }
       },
+      "etc_ii": {
+        "title": "חיבור ל־SATEC ETC II",
+        "description": "קריאת מונים דרך מפת הרגיסטרים של SATEC ETC II, שממירה נתוני M-Bus ל־Modbus.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "host": "כתובת IP או שם מארח",
+          "port": "פורט Modbus/TCP",
+          "gateway_unit": "מזהה יחידת Modbus של השער",
+          "cooling_register": "מונה אנרגיית קירור"
+        },
+        "data_description": {
+          "port": "יש להשתמש בפורט של שירות Modbus/TCP בשער ETC II. ברירת המחדל היא 502.",
+          "gateway_unit": "יש להזין את מזהה יחידת ה־Modbus של שער ETC II עצמו. ברירת המחדל היא 99. את כתובת ה־M-Bus הראשית של כל מונה יש להזין בהגדרות המונה.",
+          "cooling_register": "יש לבחור את מונה האנרגיה לאחר שנבדקה התאמתו לקריאת הקירור במונה. אפשר להשאיר ללא שיוך עד לאימות."
+        }
+      },
       "serial": {
         "title": "חיבור טורי",
         "description": "יש להזין את הנתיב של שער M-Bus קווי שמחובר ל־USB או לחיבור הטורי.",
@@ -31,8 +49,58 @@
           "baudrate": "קצב תקשורת טורית"
         }
       },
+      "add_meters": {
+        "title": "הוספת מונים לשער",
+        "menu_options": {
+          "manual": "הוספת מונה ידנית",
+          "upload": "ייבוא מונים מ־Excel",
+          "finish": "שמירת השער והוספת מונים בהמשך"
+        }
+      },
+      "manual": {
+        "title": "הוספת מונה MULTICAL",
+        "data": {
+          "name": "שם המונה",
+          "model": "דגם Kamstrup",
+          "address": "כתובת M-Bus ראשית",
+          "mbus_id": "מזהה M-Bus צפוי (אופציונלי)",
+          "test_connection": "בדיקת קריאת M-Bus לפני השמירה"
+        },
+        "data_description": {
+          "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות.",
+          "test_connection": "הבדיקה דוגמת רק את הכתובת הזו. אפשר להשאיר כבוי כדי לשמור מונה שאינו זמין."
+        }
+      },
+      "upload": {
+        "title": "טעינת רשימת מונים",
+        "description": "העלה קובץ אקסל כדי לראות את הגיליונות שבו.",
+        "data": {
+          "workbook": "קובץ אקסל"
+        }
+      },
+      "sheet": {
+        "title": "בחירת גיליון",
+        "description": "בחר את הגיליון שמכיל את רשימת המונים.\n\n{details}",
+        "data": {
+          "sheet": "גיליון"
+        }
+      },
+      "preview": {
+        "title": "סקירת מונים",
+        "description": "יש לעבור על הרשימה לפני ההוספה. כתובות שכבר הוגדרו דולגו ({skipped}). אם כתובת מופיעה יותר מפעם אחת, יש לבחור את השורה הנכונה.\n\nשורות לבדיקה ({invalid}). ליד שם הגיליון ומספר השורה מופיע השדה לבדיקה.\n\n{issues}\n\nשורות נוספות ({more}).",
+        "data": {
+          "meters": "מונים להוספה"
+        }
+      },
+      "reconfigure": {
+        "title": "שינוי חיבור השער",
+        "menu_options": {
+          "reconfigure_tcp": "שער TCP שקוף ל־M-Bus",
+          "reconfigure_etc_ii": "שער SATEC ETC II ‏(Modbus/TCP)"
+        }
+      },
       "reconfigure_tcp": {
-        "title": "עריכת שער TCP",
+        "title": "עריכת חיבור TCP שקוף ל־M-Bus",
         "description": "יש להזין כתובת ופורט של שער M-Bus קווי שמעביר מסגרות ישירות ב־TCP.",
         "data": {
           "name": "שם השער",
@@ -42,6 +110,23 @@
         },
         "data_description": {
           "port": "יש להזין את פורט ה־TCP שמוגדר בשער ה־M-Bus במצב העברה שקופה."
+        }
+      },
+      "reconfigure_etc_ii": {
+        "title": "עריכת חיבור ל־SATEC ETC II",
+        "description": "קריאת מונים דרך מפת הרגיסטרים של SATEC ETC II, שממירה נתוני M-Bus ל־Modbus.",
+        "data": {
+          "name": "שם השער",
+          "scan_interval": "מרווח דגימה בשניות",
+          "host": "כתובת IP או שם מארח",
+          "port": "פורט Modbus/TCP",
+          "gateway_unit": "מזהה יחידת Modbus של השער",
+          "cooling_register": "מונה אנרגיית קירור"
+        },
+        "data_description": {
+          "port": "יש להשתמש בפורט של שירות Modbus/TCP בשער ETC II. ברירת המחדל היא 502.",
+          "gateway_unit": "יש להזין את מזהה יחידת ה־Modbus של שער ETC II עצמו. ברירת המחדל היא 99. את כתובת ה־M-Bus הראשית של כל מונה יש להזין בהגדרות המונה.",
+          "cooling_register": "יש לבחור את מונה האנרגיה לאחר שנבדקה התאמתו לקריאת הקירור במונה. אפשר להשאיר ללא שיוך עד לאימות."
         }
       },
       "reconfigure_serial": {
@@ -59,12 +144,31 @@
       "invalid_name": "יש להזין שם.",
       "invalid_host": "יש להזין כתובת IP או שם מארח תקין.",
       "invalid_port": "יש להזין פורט בין 1 ל־65535.",
+      "invalid_gateway_unit": "יש להזין את מזהה יחידת ה־Modbus של שער ETC II, בין 1 ל־247.",
+      "invalid_cooling_register": "יש לבחור אנרגיה 1, אנרגיה 2 או ללא שיוך.",
+      "invalid_etc_ii_addresses": "שער ETC II תומך בכתובות M-Bus ראשיות בין 1 ל־240. יש לערוך כתובות מחוץ לטווח לפני החלפת חיבור השער.",
       "invalid_serial_path": "יש להזין נתיב מקומי להתקן הטורי.",
       "invalid_baudrate": "יש לבחור קצב תקשורת מהרשימה.",
       "invalid_scan_interval": "יש להזין מרווח דגימה בין 300 ל־3600 שניות.",
-      "invalid_transport": "יש לבחור TCP או חיבור טורי."
+      "invalid_transport": "יש לבחור TCP או חיבור טורי.",
+      "invalid_address": "יש להזין כתובת ראשית בין 0 ל־250.",
+      "invalid_etc_ii_address": "בשער ETC II יש להזין כתובת M-Bus ראשית בין 1 ל־240.",
+      "invalid_model": "יש לבחור MULTICAL 403 או MULTICAL 603.",
+      "invalid_mbus_id": "יש להזין עד שמונה ספרות עשרוניות.",
+      "meter_connection_failed": "לא ניתן לקרוא את המונה. יש לבדוק את פרוטוקול השער ואת פרטי החיבור, וכן את כתובת ה־M-Bus הראשית של המונה.",
+      "meter_telegram_failed": "התקבלה תשובה, אבל הטלגרמה לא הייתה תקינה או שהדגם או מזהה ה־M-Bus לא התאימו. יש לבדוק את פרטי המונה.",
+      "duplicate_address": "הכתובת כבר מוגדרת בשער.",
+      "invalid_file": "לא ניתן לפתוח את הקובץ כחוברת Excel מסוג .xlsx.",
+      "file_too_large": "הקובץ גדול מדי לייבוא.",
+      "invalid_headers": "בגיליון שנבחר חסרות עמודות מזוהות לשם, לכתובת M-Bus ולדגם המונה.",
+      "no_rows": "לא נמצאו שורות מונים מתחת לכותרות שזוהו בגיליון הזה.",
+      "invalid_selection": "יש לבחור לפחות מונה אחד מהרשימה.",
+      "duplicate_selection": "יש לבחור מונה אחד לכל כתובת M-Bus ראשית.",
+      "invalid_sheet": "יש לבחור גיליון מהקובץ שהועלה.",
+      "no_valid_meter_rows": "בגיליון הזה אין שורות מונים תקינות. בדוק את השורות שמופיעות למעלה או בחר גיליון אחר."
     },
     "abort": {
+      "no_new_addresses": "כל הכתובות התקינות בגיליון שנבחר כבר מוגדרות בשער.\n\nשורות לבדיקה ({invalid}). ליד שם הגיליון ומספר השורה מופיע השדה לבדיקה.\n\n{issues}\n\nשורות נוספות ({more}).",
       "already_configured": "השער כבר מוגדר.",
       "reconfigure_successful": "הגדרות השער עודכנו."
     }
@@ -83,10 +187,12 @@
             "name": "שם המונה",
             "model": "דגם Kamstrup",
             "address": "כתובת M-Bus ראשית",
-            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)"
+            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)",
+            "test_connection": "בדיקת קריאת M-Bus לפני השמירה"
           },
           "data_description": {
-            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות."
+            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות.",
+            "test_connection": "הבדיקה דוגמת רק את הכתובת הזו. אפשר להשאיר כבוי כדי לשמור מונה שאינו זמין."
           }
         },
         "reconfigure": {
@@ -95,18 +201,23 @@
             "name": "שם המונה",
             "model": "דגם Kamstrup",
             "address": "כתובת M-Bus ראשית",
-            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)"
+            "mbus_id": "מזהה M-Bus צפוי (אופציונלי)",
+            "test_connection": "בדיקת קריאת M-Bus לפני השמירה"
           },
           "data_description": {
-            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות."
+            "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות.",
+            "test_connection": "הבדיקה דוגמת רק את הכתובת הזו. אפשר להשאיר כבוי כדי לשמור מונה שאינו זמין."
           }
         }
       },
       "error": {
         "invalid_name": "יש להזין שם.",
         "invalid_address": "יש להזין כתובת ראשית בין 0 ל־250.",
+        "invalid_etc_ii_address": "בשער ETC II יש להזין כתובת M-Bus ראשית בין 1 ל־240.",
         "invalid_model": "יש לבחור MULTICAL 403 או MULTICAL 603.",
         "invalid_mbus_id": "יש להזין עד שמונה ספרות עשרוניות.",
+        "meter_connection_failed": "לא ניתן לקרוא את המונה. יש לבדוק את פרוטוקול השער ואת פרטי החיבור, וכן את כתובת ה־M-Bus הראשית של המונה.",
+        "meter_telegram_failed": "התקבלה תשובה, אבל הטלגרמה לא הייתה תקינה או שהדגם או מזהה ה־M-Bus לא התאימו. יש לבדוק את פרטי המונה.",
         "duplicate_address": "הכתובת כבר מוגדרת בשער."
       },
       "abort": {
@@ -129,10 +240,12 @@
           "name": "שם המונה",
           "model": "דגם Kamstrup",
           "address": "כתובת M-Bus ראשית",
-          "mbus_id": "מזהה M-Bus צפוי (אופציונלי)"
+          "mbus_id": "מזהה M-Bus צפוי (אופציונלי)",
+          "test_connection": "בדיקת קריאת M-Bus לפני השמירה"
         },
         "data_description": {
-          "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות."
+          "mbus_id": "יש להזין את המזהה העשרוני בכותרת טלגרמת M-Bus, עד שמונה ספרות.",
+          "test_connection": "הבדיקה דוגמת רק את הכתובת הזו. אפשר להשאיר כבוי כדי לשמור מונה שאינו זמין."
         }
       },
       "upload": {
@@ -160,8 +273,11 @@
     "error": {
       "invalid_name": "יש להזין שם.",
       "invalid_address": "יש להזין כתובת ראשית בין 0 ל־250.",
+      "invalid_etc_ii_address": "בשער ETC II יש להזין כתובת M-Bus ראשית בין 1 ל־240.",
       "invalid_model": "יש לבחור MULTICAL 403 או MULTICAL 603.",
       "invalid_mbus_id": "יש להזין עד שמונה ספרות עשרוניות.",
+      "meter_connection_failed": "לא ניתן לקרוא את המונה. יש לבדוק את פרוטוקול השער ואת פרטי החיבור, וכן את כתובת ה־M-Bus הראשית של המונה.",
+      "meter_telegram_failed": "התקבלה תשובה, אבל הטלגרמה לא הייתה תקינה או שהדגם או מזהה ה־M-Bus לא התאימו. יש לבדוק את פרטי המונה.",
       "duplicate_address": "הכתובת כבר מוגדרת בשער.",
       "invalid_file": "לא ניתן לפתוח את הקובץ כחוברת Excel מסוג .xlsx.",
       "file_too_large": "הקובץ גדול מדי לייבוא.",
@@ -178,6 +294,15 @@
       "meter_added": "המונה נוסף."
     }
   },
+  "selector": {
+    "cooling_register": {
+      "options": {
+        "unassigned": "ללא שיוך",
+        "energy1": "אנרגיה 1",
+        "energy2": "אנרגיה 2"
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "cooling_energy": {
@@ -185,6 +310,12 @@
       },
       "heating_energy": {
         "name": "אנרגיית חימום מצטברת"
+      },
+      "etc_energy_1": {
+        "name": "אנרגיה 1 ב־ETC II"
+      },
+      "etc_energy_2": {
+        "name": "אנרגיה 2 ב־ETC II"
       },
       "thermal_power": {
         "name": "הספק תרמי"

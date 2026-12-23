@@ -13,11 +13,11 @@ class DecodeError(ValueError):
 class MeterReading:
     """A meter's reported identity, status and available readings in HA units."""
 
-    mbus_id: str
+    mbus_id: str | None
     serial_number: str | None
-    model: str
-    medium: int
-    status: int
+    model: str | None
+    medium: int | None
+    status: int | None
     values: dict[str, int | float]
 
 

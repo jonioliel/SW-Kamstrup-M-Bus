@@ -7,15 +7,21 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MODELS, SUBENTRY_METER
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MODELS, SUBENTRY_METER, TRANSPORT_ETC_II
 from .decoder import DecodeError, MeterReading, decode_meter
+from .etc_ii import async_read_etc_ii, get_etc_ii_unit
 from .mbus import MBusConnection, MBusError
+
+if TYPE_CHECKING:
+    from modbus_connection import ModbusUnit
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,9 +42,11 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
         hass: HomeAssistant,
         entry: ConfigEntry,
         subentry: ConfigSubentry,
-        connection: MBusConnection,
+        connection: MBusConnection | None,
         gateway_id: str,
         wake,
+        *,
+        etc_ii_unit: ModbusUnit | None = None,
     ) -> None:
         super().__init__(
             hass, _LOGGER, name=f"{entry.title} / {subentry.title}",
@@ -46,6 +54,8 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
         )
         self.subentry = subentry
         self.connection = connection
+        self.etc_ii_unit = etc_ii_unit
+        self.gateway_settings = entry.data
         self.gateway_id = gateway_id
         self._wake_gateway = wake
         self.address = subentry.data["address"]
@@ -66,10 +76,17 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
         status = "ok"
         error = None
         try:
-            frames = await self.connection.read_meter(self.address)
-            reading = decode_meter(
-                frames, expected_model=self.model, expected_mbus_id=self.expected_id
-            )
+            if self.connection is None:
+                reading = await async_read_etc_ii(
+                    self.hass, self.gateway_settings, address=self.address,
+                    expected_model=self.model, expected_mbus_id=self.expected_id,
+                    unit=self.etc_ii_unit,
+                )
+            else:
+                frames = await self.connection.read_meter(self.address)
+                reading = decode_meter(
+                    frames, expected_model=self.model, expected_mbus_id=self.expected_id
+                )
         except MBusError as err:
             status, error = "communication_error", err
         except DecodeError as err:
@@ -106,10 +123,16 @@ class GatewayRuntime:
         self.entry = entry
         data = entry.data
         self.interval = data.get("scan_interval", DEFAULT_SCAN_INTERVAL)
-        self.connection = MBusConnection(
-            transport=data["transport"], host=data.get("host"), port=data.get("port"),
-            serial_path=data.get("serial_path"), baudrate=data.get("baudrate", 2400),
-        )
+        is_etc_ii = data["transport"] == TRANSPORT_ETC_II
+        etc_ii_unit = None
+        self.connection = None
+        if is_etc_ii:
+            etc_ii_unit = get_etc_ii_unit(hass, entry)
+        else:
+            self.connection = MBusConnection(
+                transport=data["transport"], host=data.get("host"), port=data.get("port"),
+                serial_path=data.get("serial_path"), baudrate=data.get("baudrate", 2400),
+            )
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         gateway = dr.async_get(hass).async_get_or_create_from_info(
@@ -117,11 +140,14 @@ class GatewayRuntime:
             device_info=dr.DeviceInfo(
                 identifiers={(DOMAIN, f"gateway:{entry.entry_id}")},
                 name=entry.title,
-                model="Wired M-Bus master",
+                model="SATEC ETC II" if is_etc_ii else "Wired M-Bus master",
             ),
         )
         self.meters = [
-            MeterCoordinator(hass, entry, subentry, self.connection, gateway.id, self._wake.set)
+            MeterCoordinator(
+                hass, entry, subentry, self.connection, gateway.id, self._wake.set,
+                etc_ii_unit=etc_ii_unit,
+            )
             for subentry in entry.get_subentries_of_type(SUBENTRY_METER)
             if subentry.data.get("model") in MODELS
         ]
@@ -145,7 +171,8 @@ class GatewayRuntime:
             with suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
-        await self.connection.close()
+        if self.connection is not None:
+            await self.connection.close()
 
     async def _async_poll(self) -> None:
         """Run due meters in sequence; start the next interval at completion."""

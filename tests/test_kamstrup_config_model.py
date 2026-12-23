@@ -204,6 +204,39 @@ class ConfigModelTests(unittest.TestCase):
 
         self.assertEqual(endpoint_key(data), "tcp:[meters.example]:4001")
 
+    def test_etc_ii_gateway_defaults_and_shares_tcp_endpoint_identity(self):
+        title, settings = gateway_data({
+            "name": " Cooling gateway ", "transport": "etc_ii", "host": "Meters.Example.",
+        })
+        self.assertEqual(title, "Cooling gateway")
+        self.assertEqual(settings, {
+            "transport": "etc_ii", "host": "meters.example", "port": 502,
+            "gateway_unit": 99, "cooling_register": "unassigned", "scan_interval": 300,
+        })
+
+        _, raw_tcp = gateway_data({
+            "name": "Raw gateway", "transport": "tcp", "host": "meters.example", "port": "502",
+        })
+        self.assertEqual(endpoint_key(settings), endpoint_key(raw_tcp))
+
+    def test_etc_ii_gateway_validates_explicit_mapping_and_address(self):
+        settings = {
+            "name": "Gateway", "transport": "etc_ii", "host": "meters.example", "port": "1502",
+            "gateway_unit": "247", "cooling_register": "energy2",
+        }
+        _, data = gateway_data(settings)
+        self.assertEqual(data["port"], 1502)
+        self.assertEqual(data["gateway_unit"], 247)
+        self.assertEqual(data["cooling_register"], "energy2")
+
+        for field, value in (
+            ("gateway_unit", 0), ("gateway_unit", 248), ("cooling_register", "energy3"), ("port", ""),
+        ):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ConfigurationError) as raised:
+                    gateway_data({**settings, field: value})
+                self.assertEqual(raised.exception.field, field)
+
     def test_serial_gateway_rejects_polling_faster_than_five_minutes(self):
         settings = {
             "name": "Master",

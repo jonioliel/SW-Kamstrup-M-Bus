@@ -1,8 +1,8 @@
 # SW Kamstrup M-Bus
 
-SW Kamstrup M-Bus reads MULTICAL 403 and MULTICAL 603 meters equipped for wired M-Bus and adds them as devices in Home Assistant. Connect Home Assistant to a transparent TCP M-Bus gateway or a local serial M-Bus master. Set the master and meters to the same baud rate. Local serial uses 8 data bits, even parity and 1 stop bit (8E1).
+SW Kamstrup M-Bus reads MULTICAL 403 and MULTICAL 603 meters equipped for wired M-Bus and adds them as devices in Home Assistant. Connect Home Assistant to a raw M-Bus TCP gateway, a local serial M-Bus master, or a SATEC ETC II gateway configured for M-Bus. Set the master and meters to the same baud rate. Local serial uses 8 data bits, even parity and 1 stop bit (8E1).
 
-The 403 needs a compatible wired M-Bus module. The 603 can use the integrated wired interface or a compatible module, depending on its version. A wired master supplies the M-Bus physical connection. The TCP setting expects a raw M-Bus stream. See the [Kamstrup wired module and meter protocol](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/62438-downloadOriginal?v=9d747cba#page=15).
+The 403 needs a compatible wired M-Bus module. The 603 can use the integrated wired interface or a compatible module, depending on its version. A wired master supplies the M-Bus physical connection. The **Raw M-Bus TCP gateway** option expects a transparent M-Bus byte stream. See the [Kamstrup wired module and meter protocol](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/62438-downloadOriginal?v=9d747cba#page=15).
 
 ## Installation
 
@@ -10,17 +10,26 @@ Use Home Assistant Core 2026.11 or later.
 
 1. Go to **Settings → Marketplace → Add from link** and enter `https://github.com/jonioliel/SW-Kamstrup-M-Bus`. If you use HACS, add the same URL as a custom repository of type **Integration**.
 2. Install **SW Kamstrup M-Bus** and restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → SW Kamstrup M-Bus**. Enter the TCP gateway host and its configured raw TCP port, or the local serial master's device path and baud rate.
+3. Go to **Settings → Devices & services → Add integration → SW Kamstrup M-Bus**. Choose **Raw M-Bus TCP gateway**, **SATEC ETC II gateway (Modbus/TCP)**, or **USB or serial master** and enter its connection settings.
+4. Choose **Add a meter manually**, **Import meters from Excel**, or **Save the gateway and add meters later**. Confirm the manual form or Excel preview to save the gateway and its initial meters together.
 
 For manual installation, copy the [sw_kamstrup_mbus](custom_components/sw_kamstrup_mbus/) folder from a source checkout into `/config/custom_components/`, or extract an installation ZIP built below into the Home Assistant configuration directory, usually `/config`. Restart Home Assistant and add the integration as in step 3.
 
-If the TCP port needs correcting, use the gateway entry’s **⋮ → Reconfigure** action.
+To change an existing gateway’s connection or polling interval, use the gateway entry’s **⋮ → Reconfigure** action.
+
+## SATEC ETC II over Modbus/TCP
+
+Enter the gateway host, its Modbus/TCP port (default 502), and the gateway’s own Modbus unit ID (default 99). Enter each meter’s primary M-Bus address in its meter form. ETC II supports primary addresses 1–240. The ETC II needs the factory M-Bus option and an external RS-485 to M-Bus converter on COM4. [SATEC ETC II installation manual, Appendix A](https://www.satec-global.com/wp-content/uploads/2023/03/ETC-II-Manual.pdf#page=55)
+
+To switch an existing TCP gateway, open **⋮ → Reconfigure** and choose **SATEC ETC II gateway (Modbus/TCP)**. Saving the new connection keeps its configured meters.
+
+The **ETC II energy 1** and **ETC II energy 2** sensors report the gateway’s two generic counters directly in kWh. Leave **Cooling counter** unassigned until you verify which counter matches the meter’s cooling reading, then select **Energy 1** or **Energy 2**. [SATEC ETC II register profile](https://www.satec-global.com/wp-content/uploads/2023/03/ETC-II-Manual.pdf#page=56)
 
 ## Add meters
 
-In **Settings → Devices & services → SW Kamstrup M-Bus**, open the gear for your gateway and choose **Add meter manually** or **Import Excel**. The integration page also supports the Home Assistant **Add meter** action.
+For an existing gateway, open its options in **Settings → Devices & services → SW Kamstrup M-Bus**. Choose **Add meter manually** or **Import Excel**. The integration page also supports the Home Assistant **Add meter** action.
 
-For manual setup, enter a name, the primary M-Bus address (0–250), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. A meter can be added before it responds to polling.
+For manual setup, enter a name, the primary M-Bus address (0–250 for raw M-Bus or 1–240 for ETC II), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. A meter can be added before it responds to polling.
 
 Upload an `.xlsx` workbook and choose the worksheet that contains the meter list. Use columns for the name, primary M-Bus address, and model. The importer recognizes Hebrew and English headings. The preview contains rows from the selected worksheet and shows each meter’s source row. Rows with missing or unsupported data are listed for review. Existing addresses are skipped, and when several rows share a new address you can select one of them. Review the selection and confirm before saving. To import a different worksheet, start another import.
 
@@ -33,7 +42,9 @@ The optional `mbus_id` column holds the M-Bus telegram identifier. Keep leading 
 
 ## Measurements and polling
 
-Each meter has its own device, with its configured address and model and its reported M-Bus identifier. If the telegram includes the physical serial number, the device displays it. The address can be edited without replacing existing entity identifiers.
+Each meter has its own device, with its configured address and model and its reported M-Bus identifier. With raw M-Bus, the device displays the physical serial number when the telegram includes it. The address can be edited without replacing existing entity identifiers.
+
+Measurements available through raw M-Bus depend on the meter and its datagram.
 
 | Measurement | Home Assistant unit |
 | --- | --- |
@@ -43,17 +54,19 @@ Each meter has its own device, with its configured address and model and its rep
 | Supply and return temperatures and their difference | °C and K |
 | Operating and error hours, info code, optional pressure and additional probe values | Depends on the telegram |
 
-The cooling counter is the primary consumption sensor. Home Assistant can record long-term statistics for it using the cumulative counter. A cooling-only telegram can carry the cooling counter as an ordinary energy record. A combined telegram must identify cooling explicitly or establish the meaning of its current E3 record. If the meter does not report usable cooling energy, that sensor remains unavailable. The supported fields depend on the meter and its configured datagram. [Wired M-Bus records](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/62438-downloadOriginal?v=9d747cba#page=15) · [Kamstrup datagram profiles](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/59525-downloadOriginal?v=c57440b5#page=4)
+The cooling counter is the primary consumption sensor. Home Assistant can record long-term statistics for it using the cumulative counter. A cooling-only telegram can carry the cooling counter as an ordinary energy record. A combined telegram must identify cooling explicitly or establish the meaning of its current E3 record. If the meter does not report usable cooling energy, that sensor remains unavailable. [Wired M-Bus records](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/62438-downloadOriginal?v=9d747cba#page=15) · [Kamstrup datagram profiles](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/59525-downloadOriginal?v=c57440b5#page=4)
 
-The master polls one configured address at a time. Its default and minimum interval are 300 seconds. Each request reads the meter's current telegram, including all the quantities in that telegram. The integration does not change meter settings. The diagnostic sensor exposes `primary_address`, `mbus_id`, `mbus_status`, `last_successful_read` and `cooling_reported`. The last successful read timestamp advances when values stay unchanged.
+The master polls one configured address at a time. Its default and minimum interval are 300 seconds. Raw M-Bus reads the meter’s current telegram. ETC II mode reads the gateway’s Modbus registers. The integration does not change meter settings. For raw M-Bus, the diagnostic sensor exposes `primary_address`, `mbus_id`, `mbus_status`, `last_successful_read` and `cooling_reported`. The last successful read timestamp advances when values stay unchanged.
 
 For an ARX connection, use the meter's registered Home Assistant entity IDs and verify each state’s unit. Compute period consumption from the difference between verified cumulative readings. Preserve unavailable states as missing data. Confirm the continuity of the counter before comparing readings across a meter replacement or reset.
 
 ## Pilot verification
 
-Start with one physical meter. Verify its address and identification against the master or meter configuration. Compare its reported readings and units with the meter display, then check that readings continue to update on subsequent polls. Repeat with a local serial master and a transparent TCP gateway if you intend to use both.
+Start with one physical meter. Verify its address and identification against the master or meter configuration. Select **Test M-Bus reading before saving** in the manual meter form to check the configured address and meter identity. Compare its reported readings and units with the meter display, then check that readings continue to update on subsequent polls. Repeat on each connection type you plan to use.
 
-If the meter responds and the diagnostic reports `cooling_reported: false`, inspect the meter application and the configured telegram for E3. Heating and archived readings have different meanings from current cooling consumption.
+Over raw M-Bus TCP, if the connection opens and the log reports a timeout waiting for the SND_NKE acknowledgment, polling stopped at link initialization before requesting a meter reading.
+
+For raw M-Bus, if the meter responds and the diagnostic reports `cooling_reported: false`, inspect the meter application and the configured telegram for E3. Heating and archived readings have different meanings from current cooling consumption.
 
 ## Build an installation ZIP
 

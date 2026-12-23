@@ -4,7 +4,8 @@
       "user": {
         "title": "Wired M-Bus master",
         "menu_options": {
-          "tcp": "TCP gateway",
+          "tcp": "Raw M-Bus TCP gateway",
+          "etc_ii": "SATEC ETC II gateway (Modbus/TCP)",
           "serial": "USB or serial master"
         }
       },
@@ -21,6 +22,23 @@
           "port": "Enter the raw TCP port configured on your M-Bus gateway."
         }
       },
+      "etc_ii": {
+        "title": "Connect to SATEC ETC II",
+        "description": "Read meters through the SATEC ETC II Modbus-to-M-Bus register map.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "host": "Host or IP address",
+          "port": "Modbus/TCP port",
+          "gateway_unit": "Gateway Modbus unit ID",
+          "cooling_register": "Cooling counter"
+        },
+        "data_description": {
+          "port": "Use the ETC II Modbus/TCP service port. The default is 502.",
+          "gateway_unit": "Enter the ETC II gateway’s own Modbus unit ID. The default is 99. Enter each meter’s primary M-Bus address in its meter form.",
+          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed."
+        }
+      },
       "serial": {
         "title": "Connect over serial",
         "description": "Use the device path of a wired USB or serial M-Bus master.",
@@ -31,8 +49,58 @@
           "baudrate": "Baud rate"
         }
       },
+      "add_meters": {
+        "title": "Add meters to the gateway",
+        "menu_options": {
+          "manual": "Add a meter manually",
+          "upload": "Import meters from Excel",
+          "finish": "Save the gateway and add meters later"
+        }
+      },
+      "manual": {
+        "title": "Add a MULTICAL meter",
+        "data": {
+          "name": "Meter name",
+          "model": "Kamstrup model",
+          "address": "Primary M-Bus address",
+          "mbus_id": "Expected M-Bus ID (optional)",
+          "test_connection": "Test M-Bus reading before saving"
+        },
+        "data_description": {
+          "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+          "test_connection": "Poll only this address. Leave off to save a meter that is offline."
+        }
+      },
+      "upload": {
+        "title": "Load a meter roster",
+        "description": "Upload an Excel workbook to see its worksheets.",
+        "data": {
+          "workbook": "Excel file"
+        }
+      },
+      "sheet": {
+        "title": "Choose a worksheet",
+        "description": "Select the worksheet that contains the meter list.\n\n{details}",
+        "data": {
+          "sheet": "Worksheet"
+        }
+      },
+      "preview": {
+        "title": "Review meters",
+        "description": "Review the list before adding meters. Addresses already configured are skipped ({skipped}). If an address appears more than once, select the correct row.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
+        "data": {
+          "meters": "Meters to add"
+        }
+      },
+      "reconfigure": {
+        "title": "Change gateway connection",
+        "menu_options": {
+          "reconfigure_tcp": "Raw M-Bus TCP gateway",
+          "reconfigure_etc_ii": "SATEC ETC II gateway (Modbus/TCP)"
+        }
+      },
       "reconfigure_tcp": {
-        "title": "Edit TCP gateway",
+        "title": "Edit raw M-Bus TCP connection",
         "description": "Use the raw TCP endpoint of a wired M-Bus master.",
         "data": {
           "name": "Gateway name",
@@ -42,6 +110,23 @@
         },
         "data_description": {
           "port": "Enter the raw TCP port configured on your M-Bus gateway."
+        }
+      },
+      "reconfigure_etc_ii": {
+        "title": "Edit SATEC ETC II connection",
+        "description": "Read meters through the SATEC ETC II Modbus-to-M-Bus register map.",
+        "data": {
+          "name": "Gateway name",
+          "scan_interval": "Polling interval (seconds)",
+          "host": "Host or IP address",
+          "port": "Modbus/TCP port",
+          "gateway_unit": "Gateway Modbus unit ID",
+          "cooling_register": "Cooling counter"
+        },
+        "data_description": {
+          "port": "Use the ETC II Modbus/TCP service port. The default is 502.",
+          "gateway_unit": "Enter the ETC II gateway’s own Modbus unit ID. The default is 99. Enter each meter’s primary M-Bus address in its meter form.",
+          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed."
         }
       },
       "reconfigure_serial": {
@@ -59,12 +144,31 @@
       "invalid_name": "Enter a name.",
       "invalid_host": "Enter only a valid host or IP address.",
       "invalid_port": "Enter a TCP port from 1 to 65535.",
+      "invalid_gateway_unit": "Enter the ETC II gateway’s Modbus unit ID from 1 to 247.",
+      "invalid_cooling_register": "Select Energy 1, Energy 2 or Unassigned.",
+      "invalid_etc_ii_addresses": "ETC II supports primary M-Bus addresses from 1 to 240. Edit addresses outside this range before switching the gateway.",
       "invalid_serial_path": "Enter a local serial device path.",
       "invalid_baudrate": "Select a supported baud rate.",
       "invalid_scan_interval": "Enter a polling interval from 300 to 3600 seconds.",
-      "invalid_transport": "Select TCP or serial."
+      "invalid_transport": "Select TCP or serial.",
+      "invalid_address": "Enter a primary address from 0 to 250.",
+      "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
+      "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
+      "invalid_mbus_id": "Enter up to eight decimal digits.",
+      "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
+      "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
+      "duplicate_address": "This address is already configured on the gateway.",
+      "invalid_file": "The file could not be opened as an Excel .xlsx workbook.",
+      "file_too_large": "The workbook is too large to import.",
+      "invalid_headers": "The selected worksheet is missing recognizable columns for the meter name, M-Bus address and model.",
+      "no_rows": "No meter rows were found under the recognized headings in this worksheet.",
+      "invalid_selection": "Select at least one eligible meter.",
+      "duplicate_selection": "Select one meter per primary M-Bus address.",
+      "invalid_sheet": "Select a worksheet from this workbook.",
+      "no_valid_meter_rows": "This worksheet has no valid meter rows. Review the rows listed above or choose another worksheet."
     },
     "abort": {
+      "no_new_addresses": "All eligible addresses in the selected worksheet are already on this gateway.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
       "already_configured": "This master is already configured.",
       "reconfigure_successful": "Gateway settings updated."
     }
@@ -83,10 +187,12 @@
             "name": "Meter name",
             "model": "Kamstrup model",
             "address": "Primary M-Bus address",
-            "mbus_id": "Expected M-Bus ID (optional)"
+            "mbus_id": "Expected M-Bus ID (optional)",
+            "test_connection": "Test M-Bus reading before saving"
           },
           "data_description": {
-            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
+            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+            "test_connection": "Poll only this address. Leave off to save a meter that is offline."
           }
         },
         "reconfigure": {
@@ -95,18 +201,23 @@
             "name": "Meter name",
             "model": "Kamstrup model",
             "address": "Primary M-Bus address",
-            "mbus_id": "Expected M-Bus ID (optional)"
+            "mbus_id": "Expected M-Bus ID (optional)",
+            "test_connection": "Test M-Bus reading before saving"
           },
           "data_description": {
-            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
+            "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+            "test_connection": "Poll only this address. Leave off to save a meter that is offline."
           }
         }
       },
       "error": {
         "invalid_name": "Enter a name.",
         "invalid_address": "Enter a primary address from 0 to 250.",
+        "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
         "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
         "invalid_mbus_id": "Enter up to eight decimal digits.",
+        "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
+        "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
         "duplicate_address": "This address is already configured on the gateway."
       },
       "abort": {
@@ -129,10 +240,12 @@
           "name": "Meter name",
           "model": "Kamstrup model",
           "address": "Primary M-Bus address",
-          "mbus_id": "Expected M-Bus ID (optional)"
+          "mbus_id": "Expected M-Bus ID (optional)",
+          "test_connection": "Test M-Bus reading before saving"
         },
         "data_description": {
-          "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
+          "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+          "test_connection": "Poll only this address. Leave off to save a meter that is offline."
         }
       },
       "upload": {
@@ -160,8 +273,11 @@
     "error": {
       "invalid_name": "Enter a name.",
       "invalid_address": "Enter a primary address from 0 to 250.",
+      "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
       "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
       "invalid_mbus_id": "Enter up to eight decimal digits.",
+      "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
+      "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
       "duplicate_address": "This address is already configured on the gateway.",
       "invalid_file": "The file could not be opened as an Excel .xlsx workbook.",
       "file_too_large": "The workbook is too large to import.",
@@ -178,6 +294,15 @@
       "meter_added": "Meter added."
     }
   },
+  "selector": {
+    "cooling_register": {
+      "options": {
+        "unassigned": "Unassigned",
+        "energy1": "Energy 1",
+        "energy2": "Energy 2"
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "cooling_energy": {
@@ -185,6 +310,12 @@
       },
       "heating_energy": {
         "name": "Heating energy"
+      },
+      "etc_energy_1": {
+        "name": "ETC II energy 1"
+      },
+      "etc_energy_2": {
+        "name": "ETC II energy 2"
       },
       "thermal_power": {
         "name": "Thermal power"

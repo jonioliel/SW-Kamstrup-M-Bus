@@ -4,7 +4,8 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": [
-    "file_upload"
+    "file_upload",
+    "modbus"
   ],
   "documentation": "https://github.com/jonioliel/SW-Kamstrup-M-Bus",
   "integration_type": "hub",
@@ -15,5 +16,5 @@
     "openpyxl==3.1.5",
     "pyserial==3.5"
   ],
-  "version": "0.1.2"
+  "version": "0.1.3"
 }

@@ -37,6 +37,8 @@ _SENSORS = {
     for item in (
         _description("cooling_energy", "kWh", SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
         _description("heating_energy", "kWh", SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
+        _description("etc_energy_1", "kWh", SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
+        _description("etc_energy_2", "kWh", SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
         _description("thermal_power", "kW", SensorDeviceClass.POWER),
         _description("volume", "m³", SensorDeviceClass.VOLUME, SensorStateClass.TOTAL_INCREASING),
         _description("volume_flow", "m³/h", SensorDeviceClass.VOLUME_FLOW_RATE),

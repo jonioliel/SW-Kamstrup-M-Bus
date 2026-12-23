@@ -6,8 +6,9 @@ from copy import copy
 from dataclasses import dataclass, field
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
 import sys
+from types import ModuleType, SimpleNamespace
+from typing import TypedDict
 from uuid import uuid4
 
 from openpyxl import Workbook
@@ -26,9 +27,24 @@ class TextSelector:
     pass
 
 
+class BooleanSelector:
+    pass
+
+
+class AbortFlow(RuntimeError):
+    pass
+
+
 class Selector:
     def __init__(self, config):
         self.config = config
+
+
+class SubentryData(TypedDict):
+    data: dict
+    subentry_type: str
+    title: str
+    unique_id: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +60,7 @@ class Subentry:
 class Entry:
     title: str = "Gateway"
     entry_id: str = "gateway"
+    unique_id: str | None = None
     data: dict = field(default_factory=lambda: {
         "transport": "tcp", "host": "existing.local", "port": 4001, "scan_interval": 600,
     })
@@ -69,7 +86,7 @@ class Flow:
     def async_show_form(self, *, step_id, data_schema, errors, last_step=None,
                         description_placeholders=None):
         return SimpleNamespace(step_id=step_id, data_schema=data_schema, errors=errors,
-                               description_placeholders=description_placeholders)
+                               last_step=last_step, description_placeholders=description_placeholders)
 
     def async_show_menu(self, *, step_id, menu_options):
         return SimpleNamespace(step_id=step_id, menu_options=menu_options)
@@ -77,11 +94,22 @@ class Flow:
     def async_abort(self, *, reason, description_placeholders=None):
         return SimpleNamespace(reason=reason, description_placeholders=description_placeholders)
 
+    async def async_set_unique_id(self, unique_id):
+        self.unique_id = unique_id
+
+    def _abort_if_unique_id_configured(self):
+        if any(entry.unique_id == self.unique_id for entry in self.hass.config_entries.async_entries("")):
+            raise AbortFlow("already_configured")
+
+    def async_create_entry(self, *, title, data, subentries=None):
+        self.created_entry = SimpleNamespace(title=title, data=data, subentries=tuple(subentries or ()))
+        return self.created_entry
+
     def _get_reconfigure_entry(self):
         return self.config_entry
 
     def async_update_and_abort(self, entry, *, title, data, unique_id):
-        entry.title, entry.data = title, data
+        entry.title, entry.data, entry.unique_id = title, data, unique_id
         return self.async_abort(reason="reconfigure_successful")
 
 
@@ -90,7 +118,7 @@ class ConfigEntries:
         self.entry = entry
 
     def async_entries(self, domain):
-        return [self.entry]
+        return [] if self.entry is None else [self.entry]
 
     def async_add_subentry(self, entry, subentry):
         assert entry is self.entry
@@ -113,7 +141,9 @@ def flows(monkeypatch):
     install_module(
         "homeassistant.config_entries",
         ConfigEntry=Entry,
+        ConfigEntryBaseFlow=Flow,
         ConfigSubentry=Subentry,
+        ConfigSubentryData=SubentryData,
         ConfigFlow=Flow,
         ConfigSubentryFlow=Flow,
         OptionsFlow=Flow,
@@ -124,6 +154,7 @@ def flows(monkeypatch):
     install_module("homeassistant.exceptions", HomeAssistantError=RuntimeError)
     install_module(
         "homeassistant.helpers.selector",
+        BooleanSelector=BooleanSelector,
         FileSelector=Selector,
         FileSelectorConfig=dict,
         NumberSelector=Selector,
@@ -141,11 +172,12 @@ def flows(monkeypatch):
     return module
 
 
-def bind_flow(flow, entry):
+def bind_flow(flow, entry=None):
     async def executor_job(function, *args):
         return function(*args)
 
     flow.config_entry = entry
+    flow.created_entry = None
     flow.hass = SimpleNamespace(
         config_entries=ConfigEntries(entry), async_add_executor_job=executor_job,
     )
@@ -154,6 +186,147 @@ def bind_flow(flow, entry):
 
 def schema_field(result, name):
     return next((key, selector) for key, selector in result.data_schema.schema.items() if key == name)
+
+
+def test_initial_tcp_setup_saves_gateway_and_first_manual_meter_together(flows):
+    flow = bind_flow(flows.KamstrupConfigFlow())
+    assert run(flow.async_step_user()).menu_options == ["tcp", "etc_ii", "serial"]
+    assert not run(flow.async_step_tcp()).last_step
+
+    menu = run(flow.async_step_tcp({
+        "name": "Plant gateway", "host": "Plant.Local.", "port": "1022", "scan_interval": 600,
+    }))
+    assert menu.step_id == "add_meters"
+    assert menu.menu_options == ["manual", "upload", "finish"]
+    assert flow.created_entry is None
+
+    form = run(flow.async_step_manual())
+    assert form.step_id == "manual"
+    assert isinstance(schema_field(form, "address")[1], TextSelector)
+
+    values = {
+        "name": "Cooling plant", "address": "251", "model": "multical_603", "mbus_id": "1234",
+    }
+    invalid = run(flow.async_step_manual(values))
+    assert invalid.errors == {"address": "invalid_address"}
+    assert schema_field(invalid, "name")[0].description == {"suggested_value": "Cooling plant"}
+    assert flow.created_entry is None
+
+    result = run(flow.async_step_manual({**values, "address": "0"}))
+    assert result is flow.created_entry
+    assert flow.unique_id == "tcp:[plant.local]:1022"
+    assert result.title == "Plant gateway"
+    assert result.data == {
+        "transport": "tcp", "host": "plant.local", "port": 1022, "scan_interval": 600,
+    }
+    assert result.subentries == ({
+        "subentry_type": "meter",
+        "title": "Cooling plant",
+        "unique_id": "0",
+        "data": {
+            "name": "Cooling plant", "address": 0, "model": "multical_603", "mbus_id": "00001234",
+        },
+    },)
+
+
+def test_initial_serial_setup_can_finish_without_adding_meters(flows):
+    flow = bind_flow(flows.KamstrupConfigFlow())
+    assert not run(flow.async_step_serial()).last_step
+
+    menu = run(flow.async_step_serial({
+        "name": "Serial gateway", "serial_path": "/dev/ttyUSB0", "baudrate": "2400",
+    }))
+    assert menu.step_id == "add_meters"
+    assert "finish" in menu.menu_options
+    assert flow.created_entry is None
+
+    result = run(flow.async_step_finish())
+    assert result is flow.created_entry
+    assert flow.unique_id == "serial:/dev/ttyUSB0"
+    assert result.title == "Serial gateway"
+    assert result.data == {
+        "transport": "serial", "serial_path": "/dev/ttyUSB0", "baudrate": 2400, "scan_interval": 300,
+    }
+    assert result.subentries == ()
+
+
+def test_initial_etc_ii_setup_defaults_and_enforces_meter_address_range(flows):
+    flow = bind_flow(flows.KamstrupConfigFlow())
+    form = run(flow.async_step_etc_ii())
+    assert form.step_id == "etc_ii"
+    assert schema_field(form, "port")[0].default == "502"
+    assert schema_field(form, "gateway_unit")[0].default == 99
+    cooling_register, selector = schema_field(form, "cooling_register")
+    assert cooling_register.default == "unassigned"
+    assert selector.config["options"] == ["unassigned", "energy1", "energy2"]
+
+    menu = run(flow.async_step_etc_ii({"name": "Cooling gateway", "host": "meters.example"}))
+    assert menu.step_id == "add_meters"
+    meter = {"name": "Cooling plant", "model": "multical_603"}
+    for address in ("0", "241"):
+        invalid = run(flow.async_step_manual({**meter, "address": address}))
+        assert invalid.errors == {"address": "invalid_etc_ii_address"}
+        assert flow.created_entry is None
+
+    result = run(flow.async_step_manual({**meter, "address": "240"}))
+    assert result is flow.created_entry
+    saved, = result.subentries
+    assert saved["data"]["address"] == 240
+    assert flow.unique_id == "tcp:[meters.example]:502"
+    assert result.data == {
+        "transport": "etc_ii", "host": "meters.example", "port": 502,
+        "gateway_unit": 99, "cooling_register": "unassigned", "scan_interval": 300,
+    }
+
+
+def test_initial_manual_connection_check_can_retry_before_saving(flows, monkeypatch):
+    flow = bind_flow(flows.KamstrupConfigFlow())
+    run(flow.async_step_tcp({"name": "Plant", "host": "Plant.Local", "port": "1022"}))
+    manual = run(flow.async_step_manual())
+    assert isinstance(schema_field(manual, "test_connection")[1], BooleanSelector)
+
+    attempts = []
+
+    async def probe(hass, gateway_data, meter):
+        assert hass is flow.hass
+        assert flow.created_entry is None
+        attempts.append((gateway_data, meter))
+        if len(attempts) == 1:
+            raise flows.ConfigurationError("base", "meter_connection_failed")
+
+    monkeypatch.setattr(flows, "_probe_meter", probe)
+    values = {
+        "name": "Cooling plant", "address": "12", "model": "multical_603", "test_connection": True,
+    }
+    failed = run(flow.async_step_manual(values))
+    assert failed.step_id == "manual"
+    assert failed.errors == {"base": "meter_connection_failed"}
+    assert schema_field(failed, "address")[0].description == {"suggested_value": "12"}
+    assert flow.created_entry is None
+
+    result = run(flow.async_step_manual(values))
+    assert result is flow.created_entry
+    expected_gateway = {
+        "transport": "tcp", "host": "plant.local", "port": 1022, "scan_interval": 300,
+    }
+    expected_meter = {
+        "name": "Cooling plant", "address": 12, "model": "multical_603", "mbus_id": None,
+    }
+    assert attempts == [(expected_gateway, expected_meter)] * 2
+    meter, = result.subentries
+    assert meter["data"] == expected_meter
+
+
+def test_initial_setup_rechecks_the_gateway_endpoint_before_saving(flows):
+    other_gateway = Entry(unique_id="tcp:[existing.local]:4001")
+    flow = bind_flow(flows.KamstrupConfigFlow(), other_gateway)
+    menu = run(flow.async_step_tcp({"name": "Plant", "host": "plant.local", "port": "1022"}))
+    assert menu.step_id == "add_meters"
+
+    other_gateway.unique_id = "tcp:[plant.local]:1022"
+    with pytest.raises(AbortFlow, match="already_configured"):
+        run(flow.async_step_finish())
+    assert flow.created_entry is None
 
 
 def test_manual_options_can_save_primary_address_zero_and_reject_duplicate(flows):
@@ -195,7 +368,10 @@ def test_tcp_requires_a_port_and_preserves_saved_port_on_reconfigure(flows):
 
     invalid = run(flow.async_step_tcp({"name": "Gateway", "host": "gateway.local", "port": ""}))
     assert invalid.errors == {"port": "invalid_port"}
-    form = run(flow.async_step_reconfigure())
+    menu = run(flow.async_step_reconfigure())
+    assert menu.step_id == "reconfigure"
+    assert menu.menu_options == ["reconfigure_tcp", "reconfigure_etc_ii"]
+    form = run(flow.async_step_reconfigure_tcp())
     assert form.step_id == "reconfigure_tcp"
     assert schema_field(form, "port")[0].description == {"suggested_value": "4001"}
     result = run(flow.async_step_reconfigure_tcp({
@@ -203,6 +379,46 @@ def test_tcp_requires_a_port_and_preserves_saved_port_on_reconfigure(flows):
     }))
     assert result.reason == "reconfigure_successful"
     assert entry.data["port"] == 1022
+
+
+def test_tcp_gateway_can_reconfigure_to_etc_ii_with_existing_meter(flows):
+    meter = Subentry(data={"address": 12}, subentry_type="meter", title="Cooling plant", unique_id="12")
+    entry = Entry(unique_id="tcp:[existing.local]:4001", subentries=[meter])
+    flow = bind_flow(flows.KamstrupConfigFlow(), entry)
+
+    menu = run(flow.async_step_reconfigure())
+    assert "reconfigure_etc_ii" in menu.menu_options
+    assert run(flow.async_step_reconfigure_etc_ii()).step_id == "reconfigure_etc_ii"
+    result = run(flow.async_step_reconfigure_etc_ii({
+        "name": "Cooling gateway", "host": "existing.local", "port": "1502", "scan_interval": 600,
+        "gateway_unit": 55, "cooling_register": "energy1",
+    }))
+
+    assert result.reason == "reconfigure_successful"
+    assert entry.title == "Cooling gateway"
+    assert entry.unique_id == "tcp:[existing.local]:1502"
+    assert entry.data == {
+        "transport": "etc_ii", "host": "existing.local", "port": 1502,
+        "gateway_unit": 55, "cooling_register": "energy1", "scan_interval": 600,
+    }
+    assert entry.subentries == [meter]
+
+
+def test_reconfigure_to_etc_ii_rejects_incompatible_existing_meter(flows):
+    meter = Subentry(data={"address": 0}, subentry_type="meter", title="Cooling plant", unique_id="0")
+    entry = Entry(unique_id="tcp:[existing.local]:4001", subentries=[meter])
+    original_settings = dict(entry.data)
+    flow = bind_flow(flows.KamstrupConfigFlow(), entry)
+
+    invalid = run(flow.async_step_reconfigure_etc_ii({
+        "name": "Changed", "host": "existing.local", "port": "502", "scan_interval": 600,
+    }))
+    assert invalid.step_id == "reconfigure_etc_ii"
+    assert invalid.errors == {"base": "invalid_etc_ii_addresses"}
+    assert entry.title == "Gateway"
+    assert entry.data == original_settings
+    assert entry.unique_id == "tcp:[existing.local]:4001"
+    assert entry.subentries == [meter]
 
 
 def stub_upload(flows, monkeypatch, tmp_path, workbook):
@@ -219,6 +435,95 @@ def stub_upload(flows, monkeypatch, tmp_path, workbook):
 
     monkeypatch.setattr(flows, "process_uploaded_file", process_uploaded_file)
     return upload_path
+
+
+def test_initial_workbook_setup_saves_only_the_confirmed_rows_from_the_selected_sheet(
+    flows, monkeypatch, tmp_path
+):
+    workbook = Workbook()
+    cooling = workbook.active
+    cooling.title = "Cooling"
+    cooling.append(["Name", "Address", "Model"])
+    cooling.append(["Main plant", 12, "403"])
+    cooling.append(["Annex", 13, "603"])
+    cooling.append(["Pump", 14, "603"])
+    other = workbook.create_sheet("Other Plant")
+    other.append(["Name", "Address", "Model"])
+    other.append(["Other plant", 12, "603"])
+    upload_path = stub_upload(flows, monkeypatch, tmp_path, workbook)
+
+    flow = bind_flow(flows.KamstrupConfigFlow())
+    run(flow.async_step_tcp({"name": "Plant gateway", "host": "plant.local", "port": "1022"}))
+    assert run(flow.async_step_upload()).step_id == "upload"
+
+    choice = run(flow.async_step_upload({"workbook": "upload"}))
+    assert choice.step_id == "sheet"
+    assert schema_field(choice, "sheet")[1].config["options"] == ["Cooling", "Other Plant"]
+    assert not upload_path.exists()
+    assert flow.created_entry is None
+
+    preview = run(flow.async_step_sheet({"sheet": "Cooling"}))
+    assert preview.step_id == "preview"
+    options = schema_field(preview, "meters")[1].config["options"]
+    assert [option["value"] for option in options] == ["Cooling:2", "Cooling:3", "Cooling:4"]
+    assert flow.created_entry is None
+
+    wrong_sheet = run(flow.async_step_preview({"meters": ["Other Plant:2"]}))
+    assert wrong_sheet.errors == {"meters": "invalid_selection"}
+    assert flow.created_entry is None
+
+    result = run(flow.async_step_preview({"meters": ["Cooling:2", "Cooling:4"]}))
+    assert result is flow.created_entry
+    assert result.title == "Plant gateway"
+    assert result.data == {
+        "transport": "tcp", "host": "plant.local", "port": 1022, "scan_interval": 300,
+    }
+    saved = [
+        (meter["title"], meter["unique_id"], meter["data"]["model"]) for meter in result.subentries
+    ]
+    assert saved == [
+        ("Main plant", "12", "multical_403"), ("Pump", "14", "multical_603"),
+    ]
+
+
+def test_etc_ii_workbook_preview_filters_incompatible_meter_addresses(flows, monkeypatch, tmp_path):
+    workbook = Workbook()
+    invalid = workbook.active
+    invalid.title = "Out of range"
+    invalid.append(["Name", "Address", "Model"])
+    invalid.append(["First invalid meter", 0, "403"])
+    invalid.append(["Second invalid meter", 241, "603"])
+    mixed = workbook.create_sheet("Cooling")
+    mixed.append(["Name", "Address", "Model"])
+    mixed.append(["Cooling plant", 1, "603"])
+    mixed.append(["Invalid meter", 0, "403"])
+    mixed.append(["Annex", 240, "403"])
+    stub_upload(flows, monkeypatch, tmp_path, workbook)
+
+    _, settings = flows.gateway_data({
+        "name": "Gateway", "transport": "etc_ii", "host": "meters.example",
+    })
+    entry = Entry(data=settings)
+    flow = bind_flow(flows.KamstrupOptionsFlow(), entry)
+    assert run(flow.async_step_upload({"workbook": "upload"})).step_id == "sheet"
+
+    rejected = run(flow.async_step_sheet({"sheet": "Out of range"}))
+    assert rejected.step_id == "sheet"
+    assert rejected.errors == {"sheet": "no_valid_meter_rows"}
+    assert rejected.description_placeholders["details"] == (
+        "Out of range #2 (address), Out of range #3 (address)"
+    )
+
+    preview = run(flow.async_step_sheet({"sheet": "Cooling"}))
+    assert preview.step_id == "preview"
+    assert preview.description_placeholders["issues"] == "Cooling #3 (address)"
+    choices = schema_field(preview, "meters")[1].config["options"]
+    assert [choice["value"] for choice in choices] == ["Cooling:2", "Cooling:4"]
+    assert entry.subentries == []
+
+    result = run(flow.async_step_preview({"meters": ["Cooling:2", "Cooling:4"]}))
+    assert result.reason == "meters_imported"
+    assert [meter.data["address"] for meter in entry.subentries] == [1, 240]
 
 
 def test_import_only_previews_and_saves_meters_in_the_selected_worksheet(

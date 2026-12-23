@@ -16,7 +16,15 @@ from zipfile import BadZipFile, ZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from .const import BAUD_RATES, DEFAULT_SCAN_INTERVAL, MODELS
+from .const import (
+    BAUD_RATES,
+    COOLING_REGISTERS,
+    DEFAULT_SCAN_INTERVAL,
+    ETC_II_PORT,
+    ETC_II_UNIT,
+    MODELS,
+    TRANSPORT_ETC_II,
+)
 
 _HEADINGS = {
     "name": "name",
@@ -111,7 +119,7 @@ def gateway_data(values: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         raise ConfigurationError("name")
     interval = integer(values.get("scan_interval", DEFAULT_SCAN_INTERVAL), "scan_interval", 300, 3600)
     data = {"transport": transport, "scan_interval": interval}
-    if transport == "tcp":
+    if transport in ("tcp", TRANSPORT_ETC_II):
         host = str(values.get("host") or "").strip()
         bracketed = host.startswith("[") and host.endswith("]")
         try:
@@ -124,7 +132,18 @@ def gateway_data(values: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
             ):
                 raise ConfigurationError("host") from None
         data["host"] = host
-        data["port"] = integer(values.get("port"), "port", 1, 65535)
+        data["port"] = integer(
+            values.get("port", ETC_II_PORT if transport == TRANSPORT_ETC_II else None),
+            "port",
+            1,
+            65535,
+        )
+        if transport == TRANSPORT_ETC_II:
+            data["gateway_unit"] = integer(values.get("gateway_unit", ETC_II_UNIT), "gateway_unit", 1, 247)
+            cooling_register = values.get("cooling_register", "unassigned")
+            if cooling_register not in COOLING_REGISTERS:
+                raise ConfigurationError("cooling_register")
+            data["cooling_register"] = cooling_register
     elif transport == "serial":
         serial_path = str(values.get("serial_path") or "").strip()
         if not serial_path or "://" in serial_path or any(ord(char) < 32 for char in serial_path):
@@ -140,7 +159,7 @@ def gateway_data(values: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
 
 def endpoint_key(data: Mapping[str, Any]) -> str:
     """Identify the physical master to prevent concurrent duplicate setup."""
-    if data["transport"] == "tcp":
+    if data["transport"] in ("tcp", TRANSPORT_ETC_II):
         return f"tcp:[{data['host']}]:{data['port']}"
     return f"serial:{data['serial_path']}"
 
