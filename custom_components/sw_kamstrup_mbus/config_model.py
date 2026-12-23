@@ -1,10 +1,13 @@
 """Validate gateway settings and import primary-address meter rosters."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from ipaddress import ip_address
+from itertools import islice
 from pathlib import Path
 import re
 from typing import Any
+from unicodedata import normalize
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
@@ -15,28 +18,73 @@ from .const import BAUD_RATES, DEFAULT_SCAN_INTERVAL, MODELS
 
 _HEADINGS = {
     "name": "name",
+    "meter name": "name",
     "שם": "name",
     "שם מונה": "name",
+    "שם דייר": "name",
     "address": "address",
     "primary address": "address",
+    "m-bus address": "address",
+    "primary m-bus address": "address",
     "כתובת": "address",
+    "כתובת מונה": "address",
+    "כתובת ראשית": "address",
     "model": "model",
+    "meter model": "model",
     "דגם": "model",
+    "דגם מונה": "model",
+    "סוג מונה": "model",
+    "סוג מונה (type)": "model",
     "mbus_id": "mbus_id",
     "m-bus id": "mbus_id",
 }
+_REQUIRED_HEADINGS = {"name", "address", "model"}
+_HEADER_SCAN_ROWS = 128
+_HEADER_SCAN_COLUMNS = 128
+_MAX_WORKSHEET_ROWS = 4096
+_MAX_ROSTER_ROWS = 1000
+_DIRECTION_MARKS = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+_TYPE_CODE = re.compile(r"403[a-z][a-z0-9][0-9]{4}|603[abcdefghmsu][0-9]{3}")
 
 
 class ConfigurationError(ValueError):
     """Identify an invalid field for the Home Assistant form."""
 
-    def __init__(self, field: str) -> None:
+    def __init__(self, field: str, code: str | None = None) -> None:
         self.field = field
+        self.code = code if code is not None else f"invalid_{field}"
         super().__init__(field)
 
 
 class WorkbookError(ValueError):
     """Reject a malformed workbook before changing any entries."""
+
+
+@dataclass(frozen=True)
+class WorkbookMeter:
+    """Keep each validated meter's source for the import preview."""
+
+    data: dict[str, Any]
+    sheet: str
+    row: int
+
+
+@dataclass(frozen=True)
+class WorkbookIssue:
+    """Describe a skipped row without retaining invalid cell contents."""
+
+    sheet: str
+    row: int
+    code: str
+    field: str | None = None
+
+
+@dataclass(frozen=True)
+class WorkbookImport:
+    """Retain the valid rows and issues from the workbook."""
+
+    meters: list[WorkbookMeter]
+    issues: list[WorkbookIssue]
 
 
 def integer(value: Any, field: str, minimum: int, maximum: int) -> int:
@@ -116,8 +164,8 @@ def meter_data(values: Mapping[str, Any]) -> dict[str, Any]:
             "mbus_id": mbus_id.zfill(8) if mbus_id else None}
 
 
-def load_meter_workbook(path: Path) -> list[dict[str, Any]]:
-    """Read the first worksheet and reject oversize or invalid imports."""
+def load_meter_workbook(path: Path) -> WorkbookImport:
+    """Read meter rosters from compatible worksheets in workbook order."""
     try:
         if path.stat().st_size > 5 * 1024 * 1024:
             raise WorkbookError("file_too_large")
@@ -129,7 +177,23 @@ def load_meter_workbook(path: Path) -> list[dict[str, Any]]:
         with path.open("rb") as stream:
             book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
             try:
-                return _workbook_rows(book.worksheets[0])
+                meters: list[WorkbookMeter] = []
+                issues: list[WorkbookIssue] = []
+                has_roster = False
+                for sheet in book.worksheets:
+                    result = _workbook_rows(sheet)
+                    if result is None:
+                        continue
+                    has_roster = True
+                    meters.extend(result.meters)
+                    issues.extend(result.issues)
+                    if len(meters) + len(issues) > _MAX_ROSTER_ROWS:
+                        raise WorkbookError("file_too_large")
+                if not has_roster:
+                    raise WorkbookError("invalid_headers")
+                if not (meters or issues):
+                    raise WorkbookError("no_rows")
+                return WorkbookImport(meters, issues)
             finally:
                 book.close()
     except (BadZipFile, OSError, ValueError, KeyError, IndexError, ParseError, InvalidFileException) as err:
@@ -138,39 +202,58 @@ def load_meter_workbook(path: Path) -> list[dict[str, Any]]:
         raise WorkbookError("invalid_file") from err
 
 
-def _workbook_rows(sheet) -> list[dict[str, Any]]:
-    if (sheet.max_column or 0) > 32 or (sheet.max_row or 0) > 252:
-        raise WorkbookError("file_too_large")
-    records = sheet.iter_rows(values_only=True)
-    headings = {}
-    for index, cell in enumerate(next(records, ())):
-        key = _HEADINGS.get(str(cell).strip().casefold())
-        if key is not None:
-            if key in headings:
-                raise WorkbookError("invalid_headers")
-            headings[key] = index
-    if not {"name", "address", "model"} <= headings.keys():
-        raise WorkbookError("invalid_headers")
+def _workbook_model(value: Any) -> str:
+    """Reduce a meter's printed type code to its supported model family."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    code = _DIRECTION_MARKS.sub("", normalize("NFKC", str(value))).casefold()
+    code = re.sub(r"[\s_\-‐‑–—®]+", "", code).removeprefix("kamstrup").removeprefix("multical")
+    # Some rosters use Cyrillic С in place of Latin C in the 603 code.
+    code = code.replace("с", "c")
+    return code[:3] if _TYPE_CODE.fullmatch(code) else code
 
-    meters = []
-    configured = set()
-    for index, cells in enumerate(records, 2):
-        if index > 252:
+
+def _workbook_rows(sheet) -> WorkbookImport | None:
+    # Read the worksheet's cells even if its stored dimensions are inaccurate.
+    sheet.reset_dimensions()
+    records = enumerate(sheet.iter_rows(max_col=_HEADER_SCAN_COLUMNS, values_only=True), 1)
+    issues: list[WorkbookIssue] = []
+    for row, cells in islice(records, _HEADER_SCAN_ROWS):
+        headings: dict[str, int] = {}
+        repeated: set[str] = set()
+        for column, value in enumerate(cells):
+            if not isinstance(value, str):
+                continue
+            label = _DIRECTION_MARKS.sub("", normalize("NFKC", value))
+            key = _HEADINGS.get(" ".join(label.casefold().split()))
+            if key is not None:
+                if key in headings:
+                    repeated.add(key)
+                headings[key] = column
+        if _REQUIRED_HEADINGS <= headings.keys():
+            if not repeated:
+                break
+            issues.extend(
+                WorkbookIssue(sheet.title, row, "invalid_headers", field)
+                for field in sorted(repeated)
+            )
+    else:
+        return WorkbookImport([], issues) if issues else None
+
+    meters: list[WorkbookMeter] = []
+    for row, cells in records:
+        if row > _MAX_WORKSHEET_ROWS:
             raise WorkbookError("file_too_large")
-        if not any(value not in (None, "") for value in cells):
+        fields = {key: cells[column] for key, column in headings.items()}
+        if all(value is None or (isinstance(value, str) and not value.strip()) for value in fields.values()):
             continue
-        fields = {
-            key: cells[column] if column < len(cells) else None
-            for key, column in headings.items()
-        }
+        if len(meters) + len(issues) >= _MAX_ROSTER_ROWS:
+            raise WorkbookError("file_too_large")
+        fields["model"] = _workbook_model(fields["model"])
         try:
             meter = meter_data(fields)
         except ConfigurationError as err:
-            raise WorkbookError(f"invalid_row:{index}:{err.field}") from err
-        if meter["address"] in configured:
-            raise WorkbookError(f"duplicate_address:{index}")
-        configured.add(meter["address"])
-        meters.append(meter)
-    if not meters:
-        raise WorkbookError("no_rows")
-    return meters
+            issues.append(WorkbookIssue(sheet.title, row, "invalid_row", err.field))
+        else:
+            meters.append(WorkbookMeter(meter, sheet.title, row))
+    return WorkbookImport(meters, issues)

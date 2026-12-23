@@ -9,6 +9,7 @@ from openpyxl import Workbook
 from custom_components.sw_kamstrup_mbus.config_model import (
     ConfigurationError,
     WorkbookError,
+    WorkbookIssue,
     endpoint_key,
     gateway_data,
     load_meter_workbook,
@@ -39,8 +40,10 @@ class WorkbookTests(unittest.TestCase):
             ],
         )
 
+        result = load_meter_workbook(self.upload_path)
+        self.assertEqual(result.issues, [])
         self.assertEqual(
-            load_meter_workbook(self.upload_path),
+            [record.data for record in result.meters],
             [
                 {"name": "Plant room", "address": 0, "model": "multical_403", "mbus_id": "00123456"},
                 {"name": "North wing", "address": 250, "model": "multical_603", "mbus_id": "00654321"},
@@ -48,14 +51,50 @@ class WorkbookTests(unittest.TestCase):
             ],
         )
 
-    def test_duplicate_primary_address_reports_workbook_row(self):
+    def test_combined_rosters_skip_electricity_and_use_hebrew_hvac_headers(self):
+        workbook = Workbook()
+        self.addCleanup(workbook.close)
+        electricity = workbook.active
+        electricity.title = "חשמל"
+        electricity.append(("ADD", "S/N", "שם"))
+        electricity.append((12, 12345678, "Power meter"))
+        hvac = workbook.create_sheet('מ"א')
+        hvac.append(("Gateway", "Subnet Mask", "כתובת IP"))
+        hvac.append(("192.0.2.1", "255.255.255.0", "192.0.2.100"))
+        hvac.append((None,))
+        hvac.append(("כתובת", "מספר מונה (S/N)", "סוג מונה\n(Type)", "מיקום וקומה", "שם דייר"))
+        hvac.append((12, 87654321, "603С619", "Floor 1", "Cooling 1"))
+        hvac.append((13, 87654322, "403TH0619", "Floor 2", "Cooling 2"))
+        hvac.append((14, 87654323, None, "Floor 3", "Unknown model"))
+        hvac.append((None, None, None, "Notes for the installer"))
+        other = workbook.create_sheet("Other gateway")
+        other.append(("Name", "Address", "Model"))
+        other.append(("Cooling 3", 12, "603"))
+        workbook.save(self.upload_path)
+
+        result = load_meter_workbook(self.upload_path)
+
+        # The serial number is not the configurable M-Bus header ID.
+        self.assertEqual(
+            [(record.sheet, record.row, record.data) for record in result.meters],
+            [
+                ('מ"א', 5, {"name": "Cooling 1", "address": 12, "model": "multical_603", "mbus_id": None}),
+                ('מ"א', 6, {"name": "Cooling 2", "address": 13, "model": "multical_403", "mbus_id": None}),
+                ("Other gateway", 2, {"name": "Cooling 3", "address": 12, "model": "multical_603", "mbus_id": None}),
+            ],
+        )
+        self.assertEqual(result.issues, [WorkbookIssue('מ"א', 7, "invalid_row", "model")])
+
+    def test_duplicate_primary_address_preserves_both_workbook_rows(self):
         self.write_roster(
             ("name", "address", "model"),
             [("Plant room", 12, "403"), ("North wing", "012", "603")],
         )
 
-        with self.assertRaisesRegex(WorkbookError, "^duplicate_address:3$"):
-            load_meter_workbook(self.upload_path)
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual([(record.row, record.data["address"]) for record in result.meters], [(2, 12), (3, 12)])
+        self.assertEqual(result.issues, [])
 
     def test_invalid_model_reports_workbook_row(self):
         self.write_roster(
@@ -63,8 +102,39 @@ class WorkbookTests(unittest.TestCase):
             [("Plant room", 12, "403"), ("North wing", 13, "MULTICAL 999")],
         )
 
-        with self.assertRaisesRegex(WorkbookError, "^invalid_row:3:model$"):
-            load_meter_workbook(self.upload_path)
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual([record.row for record in result.meters], [2])
+        self.assertEqual(result.issues, [WorkbookIssue("Sheet", 3, "invalid_row", "model")])
+
+    def test_diagnoses_all_invalid_rows_and_duplicate_columns(self):
+        workbook = Workbook()
+        self.addCleanup(workbook.close)
+        workbook.active.append(("name", "address", "primary address", "model"))
+        second = workbook.create_sheet("Roster")
+        second.append(("name", "address", "model"))
+        second.append(("Invalid", 251, "403"))
+        second.append(("Invalid", 12, "603-electricity"))
+        workbook.save(self.upload_path)
+
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual(result.meters, [])
+        self.assertEqual(
+            result.issues,
+            [
+                WorkbookIssue("Sheet", 1, "invalid_headers", "address"),
+                WorkbookIssue("Roster", 2, "invalid_row", "address"),
+                WorkbookIssue("Roster", 3, "invalid_row", "model"),
+            ],
+        )
+
+    def test_distinguishes_unrelated_workbook_from_empty_roster(self):
+        for headers, code in ((("name", "ADD", "S/N"), "invalid_headers"), (("name", "address", "model"), "no_rows")):
+            with self.subTest(headers=headers):
+                self.write_roster(headers, [])
+                with self.assertRaisesRegex(WorkbookError, f"^{code}$"):
+                    load_meter_workbook(self.upload_path)
 
 
 class ConfigModelTests(unittest.TestCase):

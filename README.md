@@ -10,17 +10,21 @@ Use Home Assistant Core 2026.11 or later.
 
 1. Go to **Settings → Marketplace → Add from link** and enter `https://github.com/jonioliel/SW-Kamstrup-M-Bus`. If you use HACS, add the same URL as a custom repository of type **Integration**.
 2. Install **SW Kamstrup M-Bus** and restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → SW Kamstrup M-Bus**. Enter the TCP gateway host and port or the local serial master's device path and baud rate.
+3. Go to **Settings → Devices & services → Add integration → SW Kamstrup M-Bus**. Enter the TCP gateway host and its configured raw TCP port, or the local serial master's device path and baud rate.
 
 For manual installation, copy the [sw_kamstrup_mbus](custom_components/sw_kamstrup_mbus/) folder from a source checkout into `/config/custom_components/`, or extract an installation ZIP built below into the Home Assistant configuration directory, usually `/config`. Restart Home Assistant and add the integration as in step 3.
 
+If the TCP port needs correcting, use the gateway entry’s **⋮ → Reconfigure** action.
+
 ## Add meters
 
-From the Kamstrup gateway entry, add a meter using its name, primary M-Bus address (0–250) and model. If you know the meter’s M-Bus identification number, enter it so the integration can check which meter responds at that address.
+In **Settings → Devices & services → SW Kamstrup M-Bus**, open the gear for your gateway and choose **Add meter manually** or **Import Excel**. The integration page also supports the Home Assistant **Add meter** action.
 
-To add multiple meters, open the gateway’s options and upload an `.xlsx` workbook. Review the preview and confirm the meters to add. The preview skips addresses already on this gateway.
+For manual setup, enter a name, the primary M-Bus address (0–250), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. A meter can be added before it responds to polling.
 
-Put one meter on each row of the first worksheet and use the columns `name`, `address` and `model`. An optional `mbus_id` column holds the M-Bus identification number. Format identification numbers with leading zeroes as Excel text.
+Upload an `.xlsx` workbook with columns for the name, primary M-Bus address, and model. The importer reads all worksheets, recognizes Hebrew and English headings, and shows the source sheet and row in the preview. Rows with missing or unsupported data are listed for review. Existing addresses are skipped, and when several rows share a new address you can select one of them. Review the selection and confirm before saving. You can upload a corrected workbook again to add only the remaining meters.
+
+The optional `mbus_id` column holds the M-Bus telegram identifier. Keep leading zeroes by formatting the cell as text. A physical serial-number column is not used as the M-Bus ID.
 
 | name | address | model | mbus_id |
 | --- | --- | --- | --- |

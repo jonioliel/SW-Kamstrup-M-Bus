@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from html import escape
 from pathlib import Path
 from types import MappingProxyType
@@ -15,7 +16,6 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentry,
-    ConfigSubentryData,
     ConfigSubentryFlow,
     OptionsFlow,
     SubentryFlowResult,
@@ -37,6 +37,7 @@ from homeassistant.helpers.selector import (
 from .config_model import (
     ConfigurationError,
     WorkbookError,
+    WorkbookImport,
     endpoint_key,
     gateway_data,
     load_meter_workbook,
@@ -55,8 +56,11 @@ _INTERVAL = {probatio.Required("scan_interval", default=DEFAULT_SCAN_INTERVAL): 
 _GATEWAY_FIELDS = {probatio.Required("name"): TextSelector(), **_INTERVAL}
 _GATEWAY_SCHEMAS = {
     "tcp": probatio.Schema(
-        {**_GATEWAY_FIELDS, probatio.Required("host"): TextSelector(),
-         probatio.Required("port"): _number(1, 65535)}
+        {
+            **_GATEWAY_FIELDS,
+            probatio.Required("host"): TextSelector(),
+            probatio.Required("port"): TextSelector(),
+        }
     ),
     "serial": probatio.Schema(
         {
@@ -71,7 +75,7 @@ _GATEWAY_SCHEMAS = {
 _METER_SCHEMA = probatio.Schema(
     {
         probatio.Required("name"): TextSelector(),
-        probatio.Required("address"): _number(0, 250),
+        probatio.Required("address"): TextSelector(),
         probatio.Required("model"): SelectSelector(
             SelectSelectorConfig(
                 options=[{"value": key, "label": label} for key, label in MODELS.items()]
@@ -93,8 +97,17 @@ def _configured_addresses(entry: ConfigEntry, exclude: str | None = None) -> set
     }
 
 
-def _new_subentry(meter: dict[str, Any]) -> ConfigSubentryData:
-    return ConfigSubentryData(
+def _validate_meter(
+    entry: ConfigEntry, values: dict[str, Any], exclude: str | None = None
+) -> dict[str, Any]:
+    meter = meter_data(values)
+    if meter["address"] in _configured_addresses(entry, exclude):
+        raise ConfigurationError("address", "duplicate_address")
+    return meter
+
+
+def _new_subentry(meter: dict[str, Any]) -> ConfigSubentry:
+    return ConfigSubentry(
         data=MappingProxyType(meter),
         subentry_type=SUBENTRY_METER,
         title=meter["name"],
@@ -102,9 +115,24 @@ def _new_subentry(meter: dict[str, Any]) -> ConfigSubentryData:
     )
 
 
-def _read_upload(hass: HomeAssistant, file_id: str) -> list[dict[str, Any]]:
+def _read_upload(hass: HomeAssistant, file_id: str) -> WorkbookImport:
     with process_uploaded_file(hass, file_id) as path:
         return load_meter_workbook(Path(path))
+
+
+def _issue_details(workbook: WorkbookImport) -> dict[str, str]:
+    # The details render as Markdown. Escape sheet names from the uploaded file.
+    sources = []
+    for issue in workbook.issues[:15]:
+        sheet = escape(issue.sheet)
+        for char in "\\`*_{}[]()":
+            sheet = sheet.replace(char, "\\" + char)
+        sources.append(f"{sheet} #{issue.row} ({issue.field or 'headers'})")
+    return {
+        "invalid": str(len(workbook.issues)),
+        "issues": ", ".join(sources),
+        "more": str(max(0, len(workbook.issues) - len(sources))),
+    }
 
 
 class KamstrupConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -173,6 +201,8 @@ class KamstrupConfigFlow(ConfigFlow, domain=DOMAIN):
             suggested = {"name": entry.title, **entry.data}
             if transport == "serial":
                 suggested["baudrate"] = str(entry.data["baudrate"])
+            else:
+                suggested["port"] = str(entry.data["port"])
         return self.async_show_form(
             step_id=transport if entry is None else f"reconfigure_{transport}",
             data_schema=self.add_suggested_values_to_schema(_GATEWAY_SCHEMAS[transport], suggested),
@@ -204,25 +234,23 @@ class KamstrupMeterFlow(ConfigSubentryFlow):
         errors = {}
         if user_input is not None:
             try:
-                data = meter_data(user_input)
+                data = _validate_meter(
+                    entry, user_input, existing.subentry_id if existing is not None else None
+                )
             except ConfigurationError as err:
-                errors[err.field] = f"invalid_{err.field}"
+                errors[err.field] = err.code
             else:
-                if data["address"] in _configured_addresses(
-                    entry, existing.subentry_id if existing is not None else None
-                ):
-                    errors["address"] = "duplicate_address"
-                elif existing is None:
+                if existing is None:
                     return self.async_create_entry(
                         title=data["name"], data=data, unique_id=str(data["address"])
                     )
-                else:
-                    return self.async_update_and_abort(
-                        entry, existing, title=data["name"], data=data, unique_id=str(data["address"])
-                    )
+                return self.async_update_and_abort(
+                    entry, existing, title=data["name"], data=data, unique_id=str(data["address"])
+                )
         suggested = user_input
         if suggested is None and existing is not None:
             suggested = {key: value for key, value in existing.data.items() if value is not None}
+            suggested["address"] = str(existing.data["address"])
         return self.async_show_form(
             step_id=step,
             data_schema=self.add_suggested_values_to_schema(_METER_SCHEMA, suggested),
@@ -232,34 +260,57 @@ class KamstrupMeterFlow(ConfigSubentryFlow):
 
 
 class KamstrupOptionsFlow(OptionsFlow):
-    """Import one workbook with a confirmation before creating meters."""
+    """Add one meter or import a workbook to the configured gateway."""
 
-    _candidates: list[dict[str, Any]]
+    _workbook: WorkbookImport
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["upload"])
+        return self.async_show_menu(step_id="init", menu_options=["manual", "upload"])
+
+    async def async_step_manual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors = {}
+        if user_input is not None:
+            entry = self.config_entry
+            try:
+                meter = _validate_meter(entry, user_input)
+            except ConfigurationError as err:
+                errors[err.field] = err.code
+            else:
+                self.hass.config_entries.async_add_subentry(entry, _new_subentry(meter))
+                return self.async_abort(reason="meter_added")
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=self.add_suggested_values_to_schema(_METER_SCHEMA, user_input),
+            errors=errors,
+            last_step=True,
+        )
 
     async def async_step_upload(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors = {}
-        detail = ""
         if user_input is not None:
             try:
-                self._candidates = await self.hass.async_add_executor_job(
+                self._workbook = await self.hass.async_add_executor_job(
                     _read_upload, self.hass, user_input["workbook"]
                 )
-            except (HomeAssistantError, OSError, ValueError) as err:
-                errors["workbook"] = "invalid_workbook"
-                if isinstance(err, WorkbookError):
-                    detail = escape(str(err))
+            except WorkbookError as err:
+                errors["workbook"] = str(err)
+            except (HomeAssistantError, OSError, ValueError):
+                errors["workbook"] = "invalid_file"
             else:
+                if not self._workbook.meters:
+                    return self.async_abort(
+                        reason="invalid_meter_rows",
+                        description_placeholders=_issue_details(self._workbook),
+                    )
                 return await self.async_step_preview()
         return self.async_show_form(
-            step_id="upload", data_schema=_UPLOAD_SCHEMA, errors=errors,
-            description_placeholders={"detail": detail},
+            step_id="upload", data_schema=_UPLOAD_SCHEMA, errors=errors
         )
 
     async def async_step_preview(
@@ -268,29 +319,50 @@ class KamstrupOptionsFlow(OptionsFlow):
         entry = self.config_entry
         existing = _configured_addresses(entry)
         candidates = {
-            str(meter["address"]): meter
-            for meter in self._candidates if meter["address"] not in existing
+            str(index): meter
+            for index, meter in enumerate(self._workbook.meters)
+            if meter.data["address"] not in existing
         }
         if not candidates:
-            return self.async_abort(reason="no_new_addresses")
+            return self.async_abort(
+                reason="no_new_addresses",
+                description_placeholders=_issue_details(self._workbook),
+            )
+
+        address_counts = Counter(meter.data["address"] for meter in candidates.values())
         errors = {}
         if user_input is not None:
             selected = list(dict.fromkeys(user_input.get("meters", [])))
-            if not selected or any(address not in candidates for address in selected):
+            if not selected or any(key not in candidates for key in selected):
                 errors["meters"] = "invalid_selection"
             else:
-                for address in selected:
-                    self.hass.config_entries.async_add_subentry(
-                        entry, ConfigSubentry(**_new_subentry(candidates[address]))
+                meters = [candidates[key].data for key in selected]
+                if len({meter["address"] for meter in meters}) != len(meters):
+                    errors["meters"] = "duplicate_selection"
+                else:
+                    for meter in meters:
+                        self.hass.config_entries.async_add_subentry(entry, _new_subentry(meter))
+                    return self.async_abort(
+                        reason="meters_imported",
+                        description_placeholders={"count": str(len(meters))},
                     )
-                return self.async_abort(reason="meters_imported", description_placeholders={"count": str(len(selected))})
         schema = probatio.Schema(
             {
-                probatio.Required("meters", default=list(candidates)): SelectSelector(
+                probatio.Required(
+                    "meters",
+                    default=[key for key, meter in candidates.items()
+                             if address_counts[meter.data["address"]] == 1],
+                ): SelectSelector(
                     SelectSelectorConfig(
                         options=[
-                            {"value": address, "label": f"{address} · {meter['name']} · {MODELS[meter['model']]}"}
-                            for address, meter in candidates.items()
+                            {
+                                "value": key,
+                                "label": (
+                                    f"{meter.data['address']} · {meter.data['name']} · "
+                                    f"{MODELS[meter.data['model']]} · {meter.sheet} #{meter.row}"
+                                ),
+                            }
+                            for key, meter in candidates.items()
                         ],
                         multiple=True,
                         mode=SelectSelectorMode.DROPDOWN,
@@ -300,5 +372,8 @@ class KamstrupOptionsFlow(OptionsFlow):
         )
         return self.async_show_form(
             step_id="preview", data_schema=schema, errors=errors, last_step=True,
-            description_placeholders={"skipped": str(len(self._candidates) - len(candidates))},
+            description_placeholders={
+                "skipped": str(len(self._workbook.meters) - len(candidates)),
+                **_issue_details(self._workbook),
+            },
         )
