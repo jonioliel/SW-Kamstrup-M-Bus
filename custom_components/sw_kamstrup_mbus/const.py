@@ -11,3 +11,4 @@ ETC_II_PORT = 502
 ETC_II_UNIT = 99
 ETC_II_MAX_ADDRESS = 240
 COOLING_REGISTERS = ("unassigned", "energy1", "energy2")
+ETC_II_REGISTER_FORMATS = ("auto", "fixed_point", "float32")

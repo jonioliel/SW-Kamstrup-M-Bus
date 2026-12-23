@@ -19,6 +19,7 @@ class MeterReading:
     medium: int | None
     status: int | None
     values: dict[str, int | float]
+    register_format: str | None = None
 
 
 @dataclass(frozen=True)

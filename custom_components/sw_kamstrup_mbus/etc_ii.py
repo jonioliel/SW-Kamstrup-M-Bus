@@ -21,19 +21,65 @@ _BASE_REGISTER = 50000
 _ADDRESS_STRIDE = 64
 _REGISTER_COUNT = 30
 _UNAVAILABLE_INTEGER = 0xFFFFFFFF
+_UNAVAILABLE_FLOAT = 0xBF800000  # IEEE-754 -1.0
 _KAMSTRUP = 0x2C2D
-_FLOAT_FIELDS = (
-    (10, "etc_energy_1", 1),
-    (12, "etc_energy_2", 1),
-    (14, "thermal_power", 0.001),  # W to kW
-    (16, "volume", 1),
-    (18, "volume_flow", 1),
-    (20, "flow_temperature", 1),
-    (22, "return_temperature", 1),
-    (24, "temperature_difference", 1),
+# Name, register offset, scale from IEEE engineering value, and fixed-point
+# count step. The ETC II appendix specifies 10 W/count for power and 0.1
+# engineering units/count for the remaining measurements.
+_MEASUREMENT_FIELDS = (
+    ("etc_energy_1", 10, 1, 0.1),
+    ("etc_energy_2", 12, 1, 0.1),
+    ("thermal_power", 14, 0.001, 0.01),
+    ("volume", 16, 1, 0.1),
+    ("volume_flow", 18, 1, 0.1),
+    ("flow_temperature", 20, 1, 0.1),
+    ("return_temperature", 22, 1, 0.1),
+    ("temperature_difference", 24, 1, 0.1),
 )
 _COUNTERS = {"etc_energy_1", "etc_energy_2", "volume"}
 _COOLING_FIELDS = {"energy1": "etc_energy_1", "energy2": "etc_energy_2"}
+
+
+class EtcIIAddressError(DecodeError):
+    """An ETC II block does not identify the requested downstream meter."""
+
+    def __init__(self, expected: int, address_words: tuple[int, int]) -> None:
+        self.address_words = address_words
+        if address_words in ((0, 0), (0xFFFF, 0xFFFF)):
+            self.error_code = "etc_ii_address_unreported"
+            detail = "ETC II register block reports no M-Bus address"
+        else:
+            self.error_code = "etc_ii_address_mismatch"
+            detail = "ETC II register block has an unexpected M-Bus address"
+        super().__init__(f"{detail} (expected {expected}, words {address_words})")
+
+
+def _ieee_float(raw: int) -> float:
+    return unpack(">f", raw.to_bytes(4, "big"))[0]
+
+
+def _reported_format(words: Sequence[int]) -> str | None:
+    """Distinguish fixed-point wire counts from genuine IEEE measurements."""
+    fixed_point = False
+    float32 = False
+    for raw, (_, _, scale, step) in zip(words, _MEASUREMENT_FIELDS, strict=True):
+        if raw in (0, _UNAVAILABLE_INTEGER, _UNAVAILABLE_FLOAT):
+            continue
+        # Small positive integers are IEEE subnormals. Small negative integers
+        # occupy the negative NaN range. Neither is a real reading of this meter.
+        if 0 < raw < 0x00800000 or 0xFFFF0000 <= raw < _UNAVAILABLE_INTEGER:
+            fixed_point = True
+            continue
+        value = _ieee_float(raw)
+        if isfinite(value) and abs(value * scale) >= step / 2:
+            float32 = True
+    if fixed_point and float32:
+        raise DecodeError("ETC II register block has conflicting numeric format evidence")
+    if fixed_point:
+        return "fixed_point"
+    if float32:
+        return "float32"
+    return None
 
 
 def _register_base(address: int) -> int:
@@ -71,6 +117,7 @@ def decode_etc_ii(
     expected_model: str,
     expected_mbus_id: str | None = None,
     cooling_register: str = "unassigned",
+    register_format: str = "auto",
 ) -> MeterReading:
     """Decode one ETC II register block, using ADDRESS to identify word order."""
     _register_base(address)
@@ -84,7 +131,7 @@ def decode_etc_ii(
     elif (registers[0], registers[1]) == (address, 0):
         low_word_first = 1
     else:
-        raise DecodeError("ETC II register block has an unexpected M-Bus address")
+        raise EtcIIAddressError(address, (registers[0], registers[1]))
 
     def uint32(offset: int) -> int:
         high = registers[offset + low_word_first]
@@ -97,11 +144,23 @@ def decode_etc_ii(
     model = _meter_model(uint32(4), uint32(6), expected_model)
     state = uint32(8)
 
+    words = [uint32(offset) for _, offset, _, _ in _MEASUREMENT_FIELDS]
+    encoding = _reported_format(words) if register_format == "auto" else register_format
     values: dict[str, int | float] = {}
-    for offset, field, scale in _FLOAT_FIELDS:
-        value = unpack(">f", uint32(offset).to_bytes(4, "big"))[0]
-        if isfinite(value) and value != -1 and (field not in _COUNTERS or value >= 0):
-            values[field] = value * scale
+    for raw, (field, _, float_scale, fixed_step) in zip(words, _MEASUREMENT_FIELDS, strict=True):
+        if raw in (_UNAVAILABLE_INTEGER, _UNAVAILABLE_FLOAT):
+            continue
+        if encoding == "fixed_point":
+            signed = raw - (1 << 32) if raw & (1 << 31) else raw
+            value = signed * fixed_step
+        elif encoding == "float32":
+            value = _ieee_float(raw) * float_scale
+        elif raw == 0:
+            value = 0.0
+        else:
+            continue
+        if isfinite(value) and (field not in _COUNTERS or value >= 0):
+            values[field] = value
 
     cooling_field = _COOLING_FIELDS.get(cooling_register)
     if cooling_field is not None and cooling_field in values:
@@ -117,6 +176,7 @@ def decode_etc_ii(
         medium=None,
         status=None if state == _UNAVAILABLE_INTEGER else state,
         values=values,
+        register_format=encoding,
     )
 
 
@@ -162,4 +222,5 @@ async def async_read_etc_ii(
         expected_model=expected_model,
         expected_mbus_id=expected_mbus_id,
         cooling_register=gateway.get("cooling_register", "unassigned"),
+        register_format=gateway.get("register_format", "auto"),
     )

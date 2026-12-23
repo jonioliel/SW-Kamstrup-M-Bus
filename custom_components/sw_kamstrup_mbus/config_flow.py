@@ -59,6 +59,7 @@ from .const import (
     DOMAIN,
     ETC_II_MAX_ADDRESS,
     ETC_II_PORT,
+    ETC_II_REGISTER_FORMATS,
     ETC_II_UNIT,
     MODELS,
     SUBENTRY_METER,
@@ -94,6 +95,11 @@ _GATEWAY_SCHEMAS = {
             probatio.Required("cooling_register", default="unassigned"): SelectSelector(
                 SelectSelectorConfig(
                     options=list(COOLING_REGISTERS), translation_key="cooling_register"
+                )
+            ),
+            probatio.Optional("register_format", default="auto"): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(ETC_II_REGISTER_FORMATS), translation_key="register_format"
                 )
             ),
         }

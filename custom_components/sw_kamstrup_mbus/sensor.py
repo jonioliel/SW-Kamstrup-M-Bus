@@ -172,7 +172,7 @@ class MeterDiagnostic(CoordinatorEntity[MeterCoordinator], SensorEntity):
     def extra_state_attributes(self) -> dict:
         meter = self.coordinator
         last = meter.last_sample
-        return {
+        attributes = {
             "primary_address": meter.address,
             "meter_online": meter.poll_status == "ok",
             "last_successful_read": last.captured_at.isoformat() if last else None,
@@ -186,3 +186,9 @@ class MeterDiagnostic(CoordinatorEntity[MeterCoordinator], SensorEntity):
                 else None
             ),
         }
+        if last and last.reading.register_format is not None:
+            attributes["etc_ii_register_format"] = last.reading.register_format
+        if error := meter.etc_ii_address_error:
+            attributes["etc_ii_error"] = error.error_code
+            attributes["etc_ii_address_words"] = error.address_words
+        return attributes

@@ -16,7 +16,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MODELS, SUBENTRY_METER, TRANSPORT_ETC_II
 from .decoder import DecodeError, MeterReading, decode_meter
-from .etc_ii import async_read_etc_ii, get_etc_ii_unit
+from .etc_ii import EtcIIAddressError, async_read_etc_ii, get_etc_ii_unit
 from .mbus import MBusConnection, MBusError
 
 if TYPE_CHECKING:
@@ -63,6 +63,7 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
         self.expected_id = subentry.data.get("mbus_id")
         self.last_sample: MeterSample | None = None
         self.poll_status = "waiting"
+        self.etc_ii_address_error: EtcIIAddressError | None = None
         self.next_due = 0.0
         self.failures = 0
 
@@ -97,6 +98,7 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
             _LOGGER.exception("Unexpected error polling M-Bus address %s", self.address)
 
         now = self.hass.loop.time()
+        self.etc_ii_address_error = error if isinstance(error, EtcIIAddressError) else None
         if error is not None:
             self.failures += 1
             self.next_due = now + min(interval * 2 ** min(self.failures - 1, 3), 3600)

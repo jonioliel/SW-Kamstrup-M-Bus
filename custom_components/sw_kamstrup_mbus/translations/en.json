@@ -31,12 +31,14 @@
           "host": "Host or IP address",
           "port": "Modbus/TCP port",
           "gateway_unit": "Gateway Modbus unit ID",
-          "cooling_register": "Cooling counter"
+          "cooling_register": "Cooling counter",
+          "register_format": "Register format"
         },
         "data_description": {
           "port": "Use the ETC II Modbus/TCP service port. The default is 502.",
           "gateway_unit": "Enter the ETC II gateway’s own Modbus unit ID. The default is 99. Enter each meter’s primary M-Bus address in its meter form.",
-          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed."
+          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed.",
+          "register_format": "Auto detects the format from the register contents. Select a format manually if you know what the gateway firmware returns."
         }
       },
       "serial": {
@@ -121,12 +123,14 @@
           "host": "Host or IP address",
           "port": "Modbus/TCP port",
           "gateway_unit": "Gateway Modbus unit ID",
-          "cooling_register": "Cooling counter"
+          "cooling_register": "Cooling counter",
+          "register_format": "Register format"
         },
         "data_description": {
           "port": "Use the ETC II Modbus/TCP service port. The default is 502.",
           "gateway_unit": "Enter the ETC II gateway’s own Modbus unit ID. The default is 99. Enter each meter’s primary M-Bus address in its meter form.",
-          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed."
+          "cooling_register": "Select the energy counter after verifying that it matches the meter’s cooling reading. Leave unassigned until confirmed.",
+          "register_format": "Auto detects the format from the register contents. Select a format manually if you know what the gateway firmware returns."
         }
       },
       "reconfigure_serial": {
@@ -146,6 +150,7 @@
       "invalid_port": "Enter a TCP port from 1 to 65535.",
       "invalid_gateway_unit": "Enter the ETC II gateway’s Modbus unit ID from 1 to 247.",
       "invalid_cooling_register": "Select Energy 1, Energy 2 or Unassigned.",
+      "invalid_register_format": "Select Auto, Fixed-point integer or IEEE 754 float (32-bit).",
       "invalid_etc_ii_addresses": "ETC II supports primary M-Bus addresses from 1 to 240. Edit addresses outside this range before switching the gateway.",
       "invalid_serial_path": "Enter a local serial device path.",
       "invalid_baudrate": "Select a supported baud rate.",
@@ -300,6 +305,13 @@
         "unassigned": "Unassigned",
         "energy1": "Energy 1",
         "energy2": "Energy 2"
+      }
+    },
+    "register_format": {
+      "options": {
+        "auto": "Auto",
+        "fixed_point": "Fixed-point integer",
+        "float32": "IEEE 754 float (32-bit)"
       }
     }
   },

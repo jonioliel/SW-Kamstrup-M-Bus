@@ -21,6 +21,7 @@ from .const import (
     COOLING_REGISTERS,
     DEFAULT_SCAN_INTERVAL,
     ETC_II_PORT,
+    ETC_II_REGISTER_FORMATS,
     ETC_II_UNIT,
     MODELS,
     TRANSPORT_ETC_II,
@@ -144,6 +145,10 @@ def gateway_data(values: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
             if cooling_register not in COOLING_REGISTERS:
                 raise ConfigurationError("cooling_register")
             data["cooling_register"] = cooling_register
+            register_format = values.get("register_format", "auto")
+            if register_format not in ETC_II_REGISTER_FORMATS:
+                raise ConfigurationError("register_format")
+            data["register_format"] = register_format
     elif transport == "serial":
         serial_path = str(values.get("serial_path") or "").strip()
         if not serial_path or "://" in serial_path or any(ord(char) < 32 for char in serial_path):

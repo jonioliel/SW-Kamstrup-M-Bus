@@ -259,6 +259,9 @@ def test_initial_etc_ii_setup_defaults_and_enforces_meter_address_range(flows):
     cooling_register, selector = schema_field(form, "cooling_register")
     assert cooling_register.default == "unassigned"
     assert selector.config["options"] == ["unassigned", "energy1", "energy2"]
+    register_format, selector = schema_field(form, "register_format")
+    assert register_format.default == "auto"
+    assert selector.config["options"] == ["auto", "fixed_point", "float32"]
 
     menu = run(flow.async_step_etc_ii({"name": "Cooling gateway", "host": "meters.example"}))
     assert menu.step_id == "add_meters"
@@ -276,6 +279,7 @@ def test_initial_etc_ii_setup_defaults_and_enforces_meter_address_range(flows):
     assert result.data == {
         "transport": "etc_ii", "host": "meters.example", "port": 502,
         "gateway_unit": 99, "cooling_register": "unassigned", "scan_interval": 300,
+        "register_format": "auto",
     }
 
 
@@ -391,7 +395,7 @@ def test_tcp_gateway_can_reconfigure_to_etc_ii_with_existing_meter(flows):
     assert run(flow.async_step_reconfigure_etc_ii()).step_id == "reconfigure_etc_ii"
     result = run(flow.async_step_reconfigure_etc_ii({
         "name": "Cooling gateway", "host": "existing.local", "port": "1502", "scan_interval": 600,
-        "gateway_unit": 55, "cooling_register": "energy1",
+        "gateway_unit": 55, "cooling_register": "energy1", "register_format": "fixed_point",
     }))
 
     assert result.reason == "reconfigure_successful"
@@ -400,6 +404,7 @@ def test_tcp_gateway_can_reconfigure_to_etc_ii_with_existing_meter(flows):
     assert entry.data == {
         "transport": "etc_ii", "host": "existing.local", "port": 1502,
         "gateway_unit": 55, "cooling_register": "energy1", "scan_interval": 600,
+        "register_format": "fixed_point",
     }
     assert entry.subentries == [meter]
 

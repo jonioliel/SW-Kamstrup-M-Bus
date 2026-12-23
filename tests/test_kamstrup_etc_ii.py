@@ -10,6 +10,7 @@ import pytest
 
 from custom_components.sw_kamstrup_mbus.decoder import DecodeError
 from custom_components.sw_kamstrup_mbus.etc_ii import (
+    EtcIIAddressError,
     async_read_etc_ii,
     decode_etc_ii,
     get_etc_ii_unit,
@@ -29,7 +30,10 @@ def _profile(address=5, *, low_word_first=False, overrides=None):
 
     words = []
     for value in fields:
-        encoded = pack(">f" if isinstance(value, float) else ">I", value)
+        if isinstance(value, float):
+            encoded = pack(">f", value)
+        else:
+            encoded = pack(">I", value & 0xFFFFFFFF)
         pair = unpack(">HH", encoded)
         words.extend(reversed(pair) if low_word_first else pair)
     return words
@@ -51,6 +55,7 @@ def test_profile_word_order_scaling_and_configured_cooling(low_word_first, cooli
     assert reading.model == "multical_403"
     assert reading.medium is None
     assert reading.status == 0x10
+    assert reading.register_format == "float32"
     expected_values = {
         "etc_energy_1": 123.5,
         "etc_energy_2": 42.75,
@@ -67,7 +72,78 @@ def test_profile_word_order_scaling_and_configured_cooling(low_word_first, cooli
     assert reading.values == pytest.approx(expected_values)
 
 
-def test_unavailable_fields_and_nonfinite_floats_are_omitted():
+@pytest.mark.parametrize("low_word_first", [False, True])
+def test_fixed_point_meter_values_match_register_scaling(low_word_first):
+    registers = _profile(
+        low_word_first=low_word_first,
+        overrides={
+            10: 39114,  # Live raw count previously rendered as 5.48103881336009e-41 kWh.
+            12: 0,
+            14: -125,
+            16: 645,
+            18: 3,
+            20: -1,
+            22: 120,
+            24: -25,
+        },
+    )
+
+    reading = decode_etc_ii(
+        registers,
+        address=5,
+        expected_model="multical_403",
+        expected_mbus_id="00123456",
+        cooling_register="energy1",
+    )
+
+    assert reading.mbus_id == "00123456"
+    assert reading.model == "multical_403"
+    assert reading.register_format == "fixed_point"
+    assert reading.values == pytest.approx({
+        "etc_energy_1": 3911.4,
+        "etc_energy_2": 0,
+        "thermal_power": -1.25,
+        "volume": 64.5,
+        "volume_flow": 0.3,
+        "return_temperature": 12,
+        "temperature_difference": -2.5,
+        "cooling_energy": 3911.4,
+        "info_code": 256,
+    })
+
+
+def test_zero_and_unavailable_fields_leave_register_format_undetermined():
+    reading = decode_etc_ii(
+        _profile(overrides={10: 0, 12: -1, 14: 0, 16: 0, 18: 0, 20: -1, 22: -1, 24: -1}),
+        address=5,
+        expected_model="multical_403",
+        cooling_register="energy2",
+    )
+
+    assert reading.register_format is None
+    assert reading.values == {
+        "etc_energy_1": 0,
+        "thermal_power": 0,
+        "volume": 0,
+        "volume_flow": 0,
+        "info_code": 256,
+    }
+
+
+def test_explicit_fixed_point_decodes_large_counter_without_subnormal_values():
+    reading = decode_etc_ii(
+        _profile(overrides={10: 0x01000000, 12: 0, 14: 0, 16: 0, 18: 0, 20: 0, 22: 0, 24: 0}),
+        address=5,
+        expected_model="multical_403",
+        register_format="fixed_point",
+    )
+
+    assert reading.register_format == "fixed_point"
+    assert reading.values["etc_energy_1"] == pytest.approx(1_677_721.6)
+
+
+@pytest.mark.parametrize("nan", [float("nan"), 0xFFC00000], ids=["positive", "negative"])
+def test_unavailable_fields_and_nonfinite_floats_are_omitted(nan):
     reading = decode_etc_ii(
         _profile(overrides={
             2: 0xFFFFFFFF,
@@ -75,7 +151,7 @@ def test_unavailable_fields_and_nonfinite_floats_are_omitted():
             6: 0xFFFFFFFF,
             8: 0xFFFFFFFF,
             10: -1.0,
-            12: float("nan"),
+            12: nan,
             14: float("inf"),
             16: -3.0,
             18: 0.0,
@@ -91,6 +167,7 @@ def test_unavailable_fields_and_nonfinite_floats_are_omitted():
     assert reading.serial_number is None
     assert reading.model is None
     assert reading.status is None
+    assert reading.register_format == "float32"
     assert reading.values == {
         "volume_flow": 0.0,
         "flow_temperature": 9.5,
@@ -107,14 +184,13 @@ def test_known_kamstrup_version_confirms_selected_model():
 @pytest.mark.parametrize(
     ("overrides", "expected_mbus_id", "message"),
     [
-        ({0: 9}, None, "unexpected M-Bus address"),
         ({4: 0x0443}, None, "another meter manufacturer"),  # ABC
         ({6: 0x35}, None, "another meter model"),
         ({}, "00123457", "unexpected meter ID"),
         ({2: 0xFFFFFFFF}, "00123456", "unexpected meter ID"),
     ],
 )
-def test_mismatched_addresses_and_identities_fail_validation(overrides, expected_mbus_id, message):
+def test_mismatched_identities_fail_validation(overrides, expected_mbus_id, message):
     with pytest.raises(DecodeError, match=message):
         decode_etc_ii(
             _profile(overrides=overrides),
@@ -122,6 +198,26 @@ def test_mismatched_addresses_and_identities_fail_validation(overrides, expected
             expected_model="multical_403",
             expected_mbus_id=expected_mbus_id,
         )
+
+
+@pytest.mark.parametrize(
+    ("address_words", "error_code"),
+    [
+        ((0, 0), "etc_ii_address_unreported"),
+        ((0xFFFF, 0xFFFF), "etc_ii_address_unreported"),
+        ((0, 9), "etc_ii_address_mismatch"),
+        ((9, 0), "etc_ii_address_mismatch"),
+    ],
+)
+def test_unreported_and_mismatched_addresses_reject_measurements(address_words, error_code):
+    registers = [*address_words, *_profile()[2:]]
+
+    with pytest.raises(EtcIIAddressError) as error:
+        decode_etc_ii(registers, address=5, expected_model="multical_403")
+
+    assert isinstance(error.value, DecodeError)
+    assert error.value.address_words == address_words
+    assert error.value.error_code == error_code
 
 
 def test_invalid_register_shapes_and_out_of_range_address():

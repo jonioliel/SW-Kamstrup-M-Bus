@@ -212,6 +212,7 @@ class ConfigModelTests(unittest.TestCase):
         self.assertEqual(settings, {
             "transport": "etc_ii", "host": "meters.example", "port": 502,
             "gateway_unit": 99, "cooling_register": "unassigned", "scan_interval": 300,
+            "register_format": "auto",
         })
 
         _, raw_tcp = gateway_data({

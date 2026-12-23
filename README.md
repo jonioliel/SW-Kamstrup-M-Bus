@@ -23,7 +23,24 @@ Enter the gateway host, its Modbus/TCP port (default 502), and the gateway’s o
 
 To switch an existing TCP gateway, open **⋮ → Reconfigure** and choose **SATEC ETC II gateway (Modbus/TCP)**. Saving the new connection keeps its configured meters.
 
-The **ETC II energy 1** and **ETC II energy 2** sensors report the gateway’s two generic counters directly in kWh. Leave **Cooling counter** unassigned until you verify which counter matches the meter’s cooling reading, then select **Energy 1** or **Energy 2**. [SATEC ETC II register profile](https://www.satec-global.com/wp-content/uploads/2023/03/ETC-II-Manual.pdf#page=56)
+**Register format** defaults to **Auto**, including on existing gateways. Auto uses the measurement register contents to recognize fixed-point integers or 32-bit IEEE 754 floating-point values. If you know the format your ETC II firmware returns, open **⋮ → Reconfigure** and select **Fixed-point integer** or **IEEE 754 float (32-bit)** to choose it explicitly.
+
+The fixed-point format uses the precision in the ETC II register profile to convert counts to measurements. IEEE 754 registers already carry values in the profile’s units. Both formats report thermal power in kW in Home Assistant. [SATEC ETC II register profile](https://www.satec-global.com/wp-content/uploads/2023/03/ETC-II-Manual.pdf#page=56) · [SATEC ETC II Modbus data formats](https://www.satec-global.com/wp-content/uploads/2025/09/ETC-II-Modbus.pdf#page=6)
+
+| Measurement | Fixed-point count | Home Assistant unit |
+| --- | --- | --- |
+| Energy 1 and Energy 2 | 0.1 kWh | kWh |
+| Thermal power | 10 W | kW |
+| Water volume | 0.1 m³ | m³ |
+| Water flow | 0.1 m³/h | m³/h |
+| Supply and return temperatures | 0.1 °C | °C |
+| Temperature difference | 0.1 K | K |
+
+The **ETC II energy 1** and **ETC II energy 2** sensors report the gateway’s two generic counters in kWh. Leave **Cooling counter** unassigned until you verify which counter matches the meter’s cooling reading, then select **Energy 1** or **Energy 2**.
+
+Correcting the register format can change the cumulative reading shown in Home Assistant. Compare the corrected value and unit with the meter display. Use the first verified corrected reading as the baseline for future consumption calculations. A jump between an older reading and the corrected reading can reflect the change in format.
+
+For ETC II, check the meter’s **M-Bus poll status** sensor. Its `etc_ii_register_format` attribute shows the decoding format. When an ETC II read fails, `etc_ii_error` gives the reason and `etc_ii_address_words` shows the two raw address words when available. A register block with a missing or mismatched primary address leaves the meter’s measurement sensors unavailable. Compare the configured primary address with the gateway’s meter list.
 
 ## Add meters
 
