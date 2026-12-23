@@ -1,6 +1,7 @@
 """Exercise Kamstrup entry flows with the Home Assistant callbacks they use."""
 
 from asyncio import run
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, field
 from importlib.util import module_from_spec, spec_from_file_location
@@ -9,14 +10,8 @@ from types import ModuleType, SimpleNamespace
 import sys
 from uuid import uuid4
 
+from openpyxl import Workbook
 import pytest
-
-from custom_components.sw_kamstrup_mbus.config_model import (
-    WorkbookImport,
-    WorkbookIssue,
-    WorkbookMeter,
-    meter_data,
-)
 
 
 class Required(str):
@@ -210,42 +205,114 @@ def test_tcp_requires_a_port_and_preserves_saved_port_on_reconfigure(flows):
     assert entry.data["port"] == 1022
 
 
-def test_workbook_preview_preserves_row_choices_and_rejects_duplicate_selection(
-    flows, monkeypatch
+def stub_upload(flows, monkeypatch, tmp_path, workbook):
+    upload_path = tmp_path / "upload"
+    workbook.save(upload_path)
+
+    @contextmanager
+    def process_uploaded_file(_hass, upload_id):
+        assert upload_id == "upload"
+        try:
+            yield upload_path
+        finally:
+            upload_path.unlink()
+
+    monkeypatch.setattr(flows, "process_uploaded_file", process_uploaded_file)
+    return upload_path
+
+
+def test_import_only_previews_and_saves_meters_in_the_selected_worksheet(
+    flows, monkeypatch, tmp_path
 ):
-    workbook = WorkbookImport(
-        [
-            WorkbookMeter(meter_data({"name": "Already added", "address": 2, "model": "403"}), "A", 2),
-            WorkbookMeter(meter_data({"name": "East plant", "address": 7, "model": "403"}), "A", 3),
-            WorkbookMeter(meter_data({"name": "West plant", "address": 7, "model": "603"}), "B", 2),
-            WorkbookMeter(meter_data({"name": "Annex", "address": 9, "model": "603"}), "B", 3),
-        ],
-        [WorkbookIssue("B", 4, "invalid_row", "address")],
+    workbook = Workbook()
+    electricity = workbook.active
+    electricity.title = "חשמל"
+    electricity.append(["Circuit", "Location"])
+    electricity.append(["Electrical feeder", "Lobby"])
+    cooling = workbook.create_sheet("מיזוג")
+    cooling.append(["Name", "Address", "Model"])
+    cooling.append(["Cooling plant", 12, "403"])
+    other = workbook.create_sheet("אגף אחר")
+    other.append(["Name", "Address", "Model"])
+    other.append(["Other plant", 12, "603"])
+    other.append(["Other pump", 13, "603"])
+    upload_path = stub_upload(flows, monkeypatch, tmp_path, workbook)
+    entry = Entry()
+    flow = bind_flow(flows.KamstrupOptionsFlow(), entry)
+
+    choice = run(flow.async_step_upload({"workbook": "upload"}))
+    assert choice.step_id == "sheet"
+    marker, selector = schema_field(choice, "sheet")
+    assert marker.default is None
+    assert marker.description is None
+    assert selector.config["options"] == ["חשמל", "מיזוג", "אגף אחר"]
+    assert not upload_path.exists()
+    assert not entry.subentries
+
+    invalid = run(flow.async_step_sheet({"sheet": "חשמל"}))
+    assert invalid.step_id == "sheet"
+    assert invalid.errors == {"sheet": "invalid_headers"}
+    assert not entry.subentries
+
+    preview = run(flow.async_step_sheet({"sheet": "מיזוג"}))
+    assert preview.step_id == "preview"
+    marker, selector = schema_field(preview, "meters")
+    meter_option, = selector.config["options"]
+    assert "Cooling plant" in meter_option["label"]
+    assert "מיזוג #2" in meter_option["label"]
+    assert meter_option["value"] == "מיזוג:2"
+    assert not entry.subentries
+
+    wrong_sheet = run(flow.async_step_preview({"meters": ["אגף אחר:2"]}))
+    assert wrong_sheet.errors == {"meters": "invalid_selection"}
+    assert not entry.subentries
+
+    result = run(flow.async_step_preview({"meters": [meter_option["value"]]}))
+    assert result.reason == "meters_imported"
+    meter, = entry.subentries
+    assert (meter.title, meter.data["address"], meter.data["model"]) == (
+        "Cooling plant", 12, "multical_403"
     )
-    monkeypatch.setattr(flows, "_read_upload", lambda hass, upload_id: workbook)
+
+
+def test_workbook_preview_preserves_row_choices_and_rejects_duplicate_selection(
+    flows, monkeypatch, tmp_path
+):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "B"
+    sheet.append(["Name", "Address", "Model"])
+    sheet.append(["Already added", 2, "403"])
+    sheet.append(["East plant", 7, "403"])
+    sheet.append(["West plant", 7, "603"])
+    sheet.append(["Annex", 9, "603"])
+    sheet.append(["Invalid", 251, "603"])
+    stub_upload(flows, monkeypatch, tmp_path, workbook)
     entry = Entry()
     saved = Subentry(data={"address": 2}, subentry_type="meter", title="Existing", unique_id="2")
     entry.subentries.append(saved)
     flow = bind_flow(flows.KamstrupOptionsFlow(), entry)
 
-    preview = run(flow.async_step_upload({"workbook": "upload"}))
+    choice = run(flow.async_step_upload({"workbook": "upload"}))
+    assert choice.step_id == "sheet"
+    preview = run(flow.async_step_sheet({"sheet": "B"}))
     assert preview.step_id == "preview"
     assert preview.description_placeholders["skipped"] == "1"
     assert preview.description_placeholders["invalid"] == "1"
-    assert preview.description_placeholders["issues"] == "B #4 (address)"
+    assert preview.description_placeholders["issues"] == "B #6 (address)"
     marker, selector = schema_field(preview, "meters")
     options = {choice["value"]: choice["label"] for choice in selector.config["options"]}
-    assert set(options) == {"1", "2", "3"}
-    assert "East plant" in options["1"] and "A #3" in options["1"]
-    assert "West plant" in options["2"] and "B #2" in options["2"]
-    assert marker.default == ["3"]
+    assert set(options) == {"B:3", "B:4", "B:5"}
+    assert "East plant" in options["B:3"] and "B #3" in options["B:3"]
+    assert "West plant" in options["B:4"] and "B #4" in options["B:4"]
+    assert marker.default == ["B:5"]
     assert entry.subentries == [saved]
 
-    invalid = run(flow.async_step_preview({"meters": ["1", "2", "3"]}))
+    invalid = run(flow.async_step_preview({"meters": ["B:3", "B:4", "B:5"]}))
     assert invalid.errors == {"meters": "duplicate_selection"}
     assert entry.subentries == [saved]
 
-    result = run(flow.async_step_preview({"meters": ["2", "3"]}))
+    result = run(flow.async_step_preview({"meters": ["B:4", "B:5"]}))
     assert result.reason == "meters_imported"
     assert result.description_placeholders == {"count": "2"}
     assert [(meter.title, meter.unique_id) for meter in entry.subentries] == [

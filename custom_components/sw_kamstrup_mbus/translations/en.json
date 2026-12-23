@@ -123,20 +123,6 @@
           "upload": "Import Excel"
         }
       },
-      "upload": {
-        "title": "Load a meter roster",
-        "description": "The import reads all worksheets. Use columns for name, primary M-Bus address and Kamstrup model. You can also provide an explicit M-Bus ID.",
-        "data": {
-          "workbook": "Excel file"
-        }
-      },
-      "preview": {
-        "title": "Review meters",
-        "description": "Review the list before adding meters. Addresses already configured are skipped ({skipped}). If an address appears more than once, select the correct row.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
-        "data": {
-          "meters": "Meters to add"
-        }
-      },
       "manual": {
         "title": "Add a MULTICAL meter",
         "data": {
@@ -148,6 +134,27 @@
         "data_description": {
           "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits."
         }
+      },
+      "upload": {
+        "title": "Load a meter roster",
+        "description": "Upload an Excel workbook to see its worksheets.",
+        "data": {
+          "workbook": "Excel file"
+        }
+      },
+      "sheet": {
+        "title": "Choose a worksheet",
+        "description": "Select the worksheet that contains the meter list.\n\n{details}",
+        "data": {
+          "sheet": "Worksheet"
+        }
+      },
+      "preview": {
+        "title": "Review meters",
+        "description": "Review the list before adding meters. Addresses already configured are skipped ({skipped}). If an address appears more than once, select the correct row.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
+        "data": {
+          "meters": "Meters to add"
+        }
       }
     },
     "error": {
@@ -158,16 +165,17 @@
       "duplicate_address": "This address is already configured on the gateway.",
       "invalid_file": "The file could not be opened as an Excel .xlsx workbook.",
       "file_too_large": "The workbook is too large to import.",
-      "invalid_headers": "No worksheet has recognizable columns for the meter name, M-Bus address and model.",
-      "no_rows": "No meter rows were found under the recognized headings.",
+      "invalid_headers": "The selected worksheet is missing recognizable columns for the meter name, M-Bus address and model.",
+      "no_rows": "No meter rows were found under the recognized headings in this worksheet.",
       "invalid_selection": "Select at least one eligible meter.",
-      "duplicate_selection": "Select one meter per primary M-Bus address."
+      "duplicate_selection": "Select one meter per primary M-Bus address.",
+      "invalid_sheet": "Select a worksheet from this workbook.",
+      "no_valid_meter_rows": "This worksheet has no valid meter rows. Review the rows listed above or choose another worksheet."
     },
     "abort": {
-      "no_new_addresses": "All eligible addresses in the workbook are already on this gateway.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
+      "no_new_addresses": "All eligible addresses in the selected worksheet are already on this gateway.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
       "meters_imported": "Added {count} meters.",
-      "meter_added": "Meter added.",
-      "invalid_meter_rows": "The workbook has no rows that can be imported.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more})."
+      "meter_added": "Meter added."
     }
   },
   "entity": {

@@ -1,7 +1,9 @@
 """Validate gateway settings and import primary-address meter rosters."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from io import SEEK_END, BytesIO
 from ipaddress import ip_address
 from itertools import islice
 from pathlib import Path
@@ -11,7 +13,7 @@ from unicodedata import normalize
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
 from .const import BAUD_RATES, DEFAULT_SCAN_INTERVAL, MODELS
@@ -43,6 +45,7 @@ _HEADER_SCAN_ROWS = 128
 _HEADER_SCAN_COLUMNS = 128
 _MAX_WORKSHEET_ROWS = 4096
 _MAX_ROSTER_ROWS = 1000
+MAX_WORKBOOK_BYTES = 5 * 1024 * 1024
 _DIRECTION_MARKS = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _TYPE_CODE = re.compile(r"403[a-z][a-z0-9][0-9]{4}|603[abcdefghmsu][0-9]{3}")
 
@@ -164,42 +167,67 @@ def meter_data(values: Mapping[str, Any]) -> dict[str, Any]:
             "mbus_id": mbus_id.zfill(8) if mbus_id else None}
 
 
-def load_meter_workbook(path: Path) -> WorkbookImport:
-    """Read meter rosters from compatible worksheets in workbook order."""
+@contextmanager
+def _open_meter_workbook(source: Path | bytes) -> Iterator[Workbook]:
+    """Open a size-checked workbook from an upload or a local file."""
     try:
-        if path.stat().st_size > 5 * 1024 * 1024:
-            raise WorkbookError("file_too_large")
-        with ZipFile(path) as archive:
-            archive_files = archive.infolist()
-            if len(archive_files) > 512 or sum(item.file_size for item in archive_files) > 16 * 1024 * 1024:
+        # Read from a stream because HA may store uploads without an extension.
+        with (BytesIO(source) if isinstance(source, bytes) else source.open("rb")) as stream:
+            if stream.seek(0, SEEK_END) > MAX_WORKBOOK_BYTES:
                 raise WorkbookError("file_too_large")
-        # HA uploads can be saved to extensionless temporary paths.
-        with path.open("rb") as stream:
+            with ZipFile(stream) as archive:
+                archive_files = archive.infolist()
+                if len(archive_files) > 512 or sum(item.file_size for item in archive_files) > 16 * 1024 * 1024:
+                    raise WorkbookError("file_too_large")
+            stream.seek(0)
             book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
             try:
-                meters: list[WorkbookMeter] = []
-                issues: list[WorkbookIssue] = []
-                has_roster = False
-                for sheet in book.worksheets:
-                    result = _workbook_rows(sheet)
-                    if result is None:
-                        continue
-                    has_roster = True
-                    meters.extend(result.meters)
-                    issues.extend(result.issues)
-                    if len(meters) + len(issues) > _MAX_ROSTER_ROWS:
-                        raise WorkbookError("file_too_large")
-                if not has_roster:
-                    raise WorkbookError("invalid_headers")
-                if not (meters or issues):
-                    raise WorkbookError("no_rows")
-                return WorkbookImport(meters, issues)
+                yield book
             finally:
                 book.close()
+    except WorkbookError:
+        raise
     except (BadZipFile, OSError, ValueError, KeyError, IndexError, ParseError, InvalidFileException) as err:
-        if isinstance(err, WorkbookError):
-            raise
         raise WorkbookError("invalid_file") from err
+
+
+def list_meter_worksheets(source: Path | bytes) -> list[str]:
+    """List worksheet names in workbook order before validating roster rows."""
+    with _open_meter_workbook(source) as book:
+        names = [sheet.title for sheet in book.worksheets]
+    if not names:
+        raise WorkbookError("invalid_sheet")
+    return names
+
+
+def load_meter_workbook(
+    source: Path | bytes, *, sheet_name: str | None = None
+) -> WorkbookImport:
+    """Read meter rosters from the selected worksheet or all worksheets."""
+    with _open_meter_workbook(source) as book:
+        sheets = book.worksheets
+        if sheet_name is not None:
+            sheets = [sheet for sheet in sheets if sheet.title == sheet_name]
+            if not sheets:
+                raise WorkbookError("invalid_sheet")
+
+        meters: list[WorkbookMeter] = []
+        issues: list[WorkbookIssue] = []
+        has_roster = False
+        for sheet in sheets:
+            result = _workbook_rows(sheet)
+            if result is None:
+                continue
+            has_roster = True
+            meters.extend(result.meters)
+            issues.extend(result.issues)
+            if len(meters) + len(issues) > _MAX_ROSTER_ROWS:
+                raise WorkbookError("file_too_large")
+        if not has_roster:
+            raise WorkbookError("invalid_headers")
+        if not (meters or issues):
+            raise WorkbookError("no_rows")
+        return WorkbookImport(meters, issues)
 
 
 def _workbook_model(value: Any) -> str:

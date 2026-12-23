@@ -22,7 +22,7 @@ In **Settings → Devices & services → SW Kamstrup M-Bus**, open the gear for 
 
 For manual setup, enter a name, the primary M-Bus address (0–250), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. A meter can be added before it responds to polling.
 
-Upload an `.xlsx` workbook with columns for the name, primary M-Bus address, and model. The importer reads all worksheets, recognizes Hebrew and English headings, and shows the source sheet and row in the preview. Rows with missing or unsupported data are listed for review. Existing addresses are skipped, and when several rows share a new address you can select one of them. Review the selection and confirm before saving. You can upload a corrected workbook again to add only the remaining meters.
+Upload an `.xlsx` workbook and choose the worksheet that contains the meter list. Use columns for the name, primary M-Bus address, and model. The importer recognizes Hebrew and English headings. The preview contains rows from the selected worksheet and shows each meter’s source row. Rows with missing or unsupported data are listed for review. Existing addresses are skipped, and when several rows share a new address you can select one of them. Review the selection and confirm before saving. To import a different worksheet, start another import.
 
 The optional `mbus_id` column holds the M-Bus telegram identifier. Keep leading zeroes by formatting the cell as text. A physical serial-number column is not used as the M-Bus ID.
 

@@ -12,6 +12,7 @@ from custom_components.sw_kamstrup_mbus.config_model import (
     WorkbookIssue,
     endpoint_key,
     gateway_data,
+    list_meter_worksheets,
     load_meter_workbook,
     meter_data,
 )
@@ -84,6 +85,45 @@ class WorkbookTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result.issues, [WorkbookIssue('מ"א', 7, "invalid_row", "model")])
+
+    def test_selected_worksheet_does_not_parse_unrelated_rows(self):
+        workbook = Workbook()
+        self.addCleanup(workbook.close)
+        workbook.active.title = "Electricity"
+        workbook.active.append(("Name", "ADD", "S/N"))
+
+        north = workbook.create_sheet("North gateway")
+        north.append(("Name", "Address", "Model"))
+        north.append(("North wing", 12, "403"))
+        north.append(("Missing model", 13, None))
+
+        south = workbook.create_sheet("South gateway")
+        south.append(("Name", "Address", "Model"))
+        south.append(("South wing", 12, "603"))
+        south.cell(row=4097, column=1, value="Beyond the roster limit")
+        workbook.save(self.upload_path)
+
+        upload = self.upload_path.read_bytes()
+        self.assertEqual(
+            list_meter_worksheets(upload), ["Electricity", "North gateway", "South gateway"]
+        )
+        result = load_meter_workbook(upload, sheet_name="North gateway")
+        self.assertEqual(
+            [(record.data["name"], record.sheet, record.row) for record in result.meters],
+            [("North wing", "North gateway", 2)],
+        )
+        self.assertEqual(
+            result.issues, [WorkbookIssue("North gateway", 3, "invalid_row", "model")]
+        )
+
+        for sheet_name, code in (
+            ("Electricity", "invalid_headers"),
+            ("South gateway", "file_too_large"),
+            ("Missing worksheet", "invalid_sheet"),
+        ):
+            with self.subTest(sheet_name=sheet_name):
+                with self.assertRaisesRegex(WorkbookError, f"^{code}$"):
+                    load_meter_workbook(upload, sheet_name=sheet_name)
 
     def test_duplicate_primary_address_preserves_both_workbook_rows(self):
         self.write_roster(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from functools import partial
 from html import escape
 from pathlib import Path
 from types import MappingProxyType
@@ -35,11 +36,13 @@ from homeassistant.helpers.selector import (
 )
 
 from .config_model import (
+    MAX_WORKBOOK_BYTES,
     ConfigurationError,
     WorkbookError,
     WorkbookImport,
     endpoint_key,
     gateway_data,
+    list_meter_worksheets,
     load_meter_workbook,
     meter_data,
 )
@@ -115,9 +118,12 @@ def _new_subentry(meter: dict[str, Any]) -> ConfigSubentry:
     )
 
 
-def _read_upload(hass: HomeAssistant, file_id: str) -> WorkbookImport:
-    with process_uploaded_file(hass, file_id) as path:
-        return load_meter_workbook(Path(path))
+def _read_upload(hass: HomeAssistant, file_id: str) -> tuple[bytes, list[str]]:
+    # HA removes the uploaded file when the context closes. Keep the bounded
+    # contents in the flow so another worksheet can be tried after a validation error.
+    with process_uploaded_file(hass, file_id) as path, Path(path).open("rb") as stream:
+        contents = stream.read(MAX_WORKBOOK_BYTES + 1)
+    return contents, list_meter_worksheets(contents)
 
 
 def _issue_details(workbook: WorkbookImport) -> dict[str, str]:
@@ -262,6 +268,8 @@ class KamstrupMeterFlow(ConfigSubentryFlow):
 class KamstrupOptionsFlow(OptionsFlow):
     """Add one meter or import a workbook to the configured gateway."""
 
+    _upload_contents: bytes
+    _worksheets: list[str]
     _workbook: WorkbookImport
 
     async def async_step_init(
@@ -295,7 +303,7 @@ class KamstrupOptionsFlow(OptionsFlow):
         errors = {}
         if user_input is not None:
             try:
-                self._workbook = await self.hass.async_add_executor_job(
+                self._upload_contents, self._worksheets = await self.hass.async_add_executor_job(
                     _read_upload, self.hass, user_input["workbook"]
                 )
             except WorkbookError as err:
@@ -303,14 +311,49 @@ class KamstrupOptionsFlow(OptionsFlow):
             except (HomeAssistantError, OSError, ValueError):
                 errors["workbook"] = "invalid_file"
             else:
-                if not self._workbook.meters:
-                    return self.async_abort(
-                        reason="invalid_meter_rows",
-                        description_placeholders=_issue_details(self._workbook),
-                    )
-                return await self.async_step_preview()
+                return await self.async_step_sheet()
         return self.async_show_form(
             step_id="upload", data_schema=_UPLOAD_SCHEMA, errors=errors
+        )
+
+    async def async_step_sheet(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Select exactly one worksheet before reading meter rows."""
+        errors = {}
+        details = ""
+        if user_input is not None:
+            sheet_name = user_input["sheet"]
+            if sheet_name not in self._worksheets:
+                errors["sheet"] = "invalid_sheet"
+            else:
+                try:
+                    workbook = await self.hass.async_add_executor_job(
+                        partial(load_meter_workbook, self._upload_contents, sheet_name=sheet_name)
+                    )
+                except WorkbookError as err:
+                    errors["sheet"] = str(err)
+                else:
+                    if workbook.meters:
+                        self._workbook = workbook
+                        return await self.async_step_preview()
+                    errors["sheet"] = "no_valid_meter_rows"
+                    issue_details = _issue_details(workbook)
+                    details = issue_details["issues"]
+                    if issue_details["more"] != "0":
+                        details += " …"
+        schema = probatio.Schema(
+            {
+                probatio.Required("sheet"): SelectSelector(
+                    SelectSelectorConfig(options=self._worksheets, mode=SelectSelectorMode.DROPDOWN)
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="sheet",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+            description_placeholders={"details": details},
         )
 
     async def async_step_preview(
@@ -319,8 +362,8 @@ class KamstrupOptionsFlow(OptionsFlow):
         entry = self.config_entry
         existing = _configured_addresses(entry)
         candidates = {
-            str(index): meter
-            for index, meter in enumerate(self._workbook.meters)
+            f"{meter.sheet}:{meter.row}": meter
+            for meter in self._workbook.meters
             if meter.data["address"] not in existing
         }
         if not candidates:
