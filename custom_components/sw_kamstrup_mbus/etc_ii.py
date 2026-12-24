@@ -162,6 +162,9 @@ def decode_etc_ii(
         if isfinite(value) and (field not in _COUNTERS or value >= 0):
             values[field] = value
 
+    if not values:
+        raise DecodeError("ETC II register block has no usable meter measurements")
+
     cooling_field = _COOLING_FIELDS.get(cooling_register)
     if cooling_field is not None and cooling_field in values:
         values["cooling_energy"] = values[cooling_field]

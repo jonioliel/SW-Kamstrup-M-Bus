@@ -363,9 +363,7 @@ class _MeterSetupFlow(ConfigEntryBaseFlow):
             if previous is not None:
                 previous_multiplier = previous.data.get("multiplier", DEFAULT_MULTIPLIER)
                 previous_target = previous.data.get("multiplier_target", DEFAULT_MULTIPLIER_TARGET)
-                factor_matches = multiplier == previous_multiplier and (
-                    multiplier == DEFAULT_MULTIPLIER or target == previous_target
-                )
+                factor_matches = multiplier == previous_multiplier and target == previous_target
                 row_id = meter.data.get("mbus_id")
                 if (
                     not meter.multiplier_provided

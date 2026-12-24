@@ -691,15 +691,18 @@ def test_workbook_preview_preserves_row_choices_and_rejects_duplicate_selection(
 
 
 @pytest.mark.parametrize(
-    ("worksheet_value", "new_multiplier", "new_target", "factor_label"),
+    ("existing_multiplier", "existing_target", "worksheet_value", "new_multiplier", "new_target", "label"),
     [
-        (1, 1.0, "energy", "×1"),
-        ("אנרגייה 2 פי 10", 10.0, "energy2", "×10 (Energy 2)"),
-        ("אנרגייה 2 ללא מכפיל", 1.0, "energy2", "×1 (Energy 2)"),
+        (0.125, "energy", 1, 1.0, "energy", "×0.125 → ×1"),
+        (0.125, "energy", "אנרגייה 2 פי 10", 10.0, "energy2", "×0.125 → ×10 (Energy 2)"),
+        (0.125, "energy", "אנרגייה 2 ללא מכפיל", 1.0, "energy2", "×0.125 → ×1 (Energy 2)"),
+        (1.0, "energy", "אנרגייה 2 ללא מכפיל", 1.0, "energy2", "×1 → ×1 (Energy 2)"),
+        (1.0, "energy2", 1, 1.0, "energy", "×1 (Energy 2) → ×1"),
     ],
 )
 def test_workbook_import_only_updates_selected_explicit_existing_multipliers(
-    flows, monkeypatch, tmp_path, worksheet_value, new_multiplier, new_target, factor_label
+    flows, monkeypatch, tmp_path, existing_multiplier, existing_target,
+    worksheet_value, new_multiplier, new_target, label,
 ):
     workbook = Workbook()
     sheet = workbook.active
@@ -713,7 +716,8 @@ def test_workbook_import_only_updates_selected_explicit_existing_multipliers(
     existing = Subentry(
         data={
             "name": "Preserved name", "address": 12, "model": "multical_403",
-            "mbus_id": "00001234", "multiplier": 0.125,
+            "mbus_id": "00001234", "multiplier": existing_multiplier,
+            "multiplier_target": existing_target,
         },
         subentry_type="meter", title="Preserved name", unique_id="12",
     )
@@ -729,7 +733,7 @@ def test_workbook_import_only_updates_selected_explicit_existing_multipliers(
     assert preview.step_id == "preview"
     marker, selector = schema_field(preview, "meters")
     options = {option["value"]: option["label"] for option in selector.config["options"]}
-    update_key, = [key for key, label in options.items() if label.endswith(f"×0.125 → {factor_label}")]
+    update_key, = [key for key, option_label in options.items() if option_label.endswith(label)]
     assert set(options) == {update_key, "Cooling:4"}
     assert marker.default == ["Cooling:4"]
     assert entry.subentries == [existing, unchanged]

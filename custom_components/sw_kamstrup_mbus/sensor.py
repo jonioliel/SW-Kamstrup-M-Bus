@@ -44,7 +44,7 @@ _SENSORS = {
         _description("volume_flow", "m³/h", SensorDeviceClass.VOLUME_FLOW_RATE),
         _description("flow_temperature", "°C", SensorDeviceClass.TEMPERATURE),
         _description("return_temperature", "°C", SensorDeviceClass.TEMPERATURE),
-        _description("temperature_difference", "K"),
+        _description("temperature_difference", "K", SensorDeviceClass.TEMPERATURE_DELTA),
         _description("operating_hours", "h", SensorDeviceClass.DURATION, SensorStateClass.TOTAL_INCREASING, EntityCategory.DIAGNOSTIC),
         _description("error_hours", "h", SensorDeviceClass.DURATION, SensorStateClass.TOTAL_INCREASING, EntityCategory.DIAGNOSTIC),
         _description("info_code", None, state_class=None, category=EntityCategory.DIAGNOSTIC),

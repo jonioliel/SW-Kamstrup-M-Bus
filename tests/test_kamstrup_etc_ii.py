@@ -142,6 +142,17 @@ def test_explicit_fixed_point_decodes_large_counter_without_subnormal_values():
     assert reading.values["etc_energy_1"] == pytest.approx(1_677_721.6)
 
 
+@pytest.mark.parametrize("energy_words", [-1, 0x01000000])
+def test_identity_and_diagnostics_alone_do_not_count_as_a_successful_read(energy_words):
+    registers = _profile(overrides={
+        10: energy_words, 12: -1, 14: -1, 16: -1,
+        18: -1, 20: -1, 22: -1, 24: -1,
+    })
+
+    with pytest.raises(DecodeError, match="no usable meter measurements"):
+        decode_etc_ii(registers, address=5, expected_model="multical_403")
+
+
 @pytest.mark.parametrize("nan", [float("nan"), 0xFFC00000], ids=["positive", "negative"])
 def test_unavailable_fields_and_nonfinite_floats_are_omitted(nan):
     reading = decode_etc_ii(
