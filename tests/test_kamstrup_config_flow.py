@@ -3,7 +3,7 @@
 from asyncio import run
 from contextlib import contextmanager
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
@@ -126,6 +126,12 @@ class ConfigEntries:
         entry.subentries.append(subentry)
         return True
 
+    def async_update_subentry(self, entry, subentry, *, data):
+        assert entry is self.entry
+        index = entry.subentries.index(subentry)
+        entry.subentries[index] = replace(subentry, data=data)
+        return True
+
 
 @pytest.fixture
 def flows(monkeypatch):
@@ -225,6 +231,7 @@ def test_initial_tcp_setup_saves_gateway_and_first_manual_meter_together(flows):
         "unique_id": "0",
         "data": {
             "name": "Cooling plant", "address": 0, "model": "multical_603", "mbus_id": "00001234",
+            "multiplier": 1.0, "multiplier_target": "energy",
         },
     },)
 
@@ -315,6 +322,7 @@ def test_initial_manual_connection_check_can_retry_before_saving(flows, monkeypa
     }
     expected_meter = {
         "name": "Cooling plant", "address": 12, "model": "multical_603", "mbus_id": None,
+        "multiplier": 1.0, "multiplier_target": "energy",
     }
     assert attempts == [(expected_gateway, expected_meter)] * 2
     meter, = result.subentries
@@ -350,6 +358,7 @@ def test_manual_options_can_save_primary_address_zero_and_reject_duplicate(flows
     assert (meter.subentry_type, meter.title, meter.unique_id) == ("meter", "Plant", "0")
     assert meter.data == {
         "name": "Plant", "address": 0, "model": "multical_603", "mbus_id": "00001234",
+        "multiplier": 1.0, "multiplier_target": "energy",
     }
 
     another = bind_flow(flows.KamstrupOptionsFlow(), entry)
@@ -359,6 +368,48 @@ def test_manual_options_can_save_primary_address_zero_and_reject_duplicate(flows
     assert duplicate.errors == {"address": "duplicate_address"}
     assert schema_field(duplicate, "name")[0].description == {"suggested_value": "Another"}
     assert entry.subentries == [meter]
+
+
+def test_manual_options_validates_and_saves_fractional_meter_multiplier(flows):
+    entry = Entry()
+    flow = bind_flow(flows.KamstrupOptionsFlow(), entry)
+    form = run(flow.async_step_manual())
+    assert isinstance(schema_field(form, "multiplier")[1], TextSelector)
+
+    values = {"name": "Plant", "address": "12", "model": "multical_603"}
+    invalid = run(flow.async_step_manual({**values, "multiplier": "0"}))
+    assert invalid.step_id == "manual"
+    assert invalid.errors == {"multiplier": "invalid_multiplier"}
+    assert schema_field(invalid, "multiplier")[0].description == {"suggested_value": "0"}
+    assert entry.subentries == []
+
+    result = run(flow.async_step_manual({**values, "multiplier": "0.125"}))
+    assert result.reason == "meter_added"
+    meter, = entry.subentries
+    assert (meter.data["multiplier"], meter.data["multiplier_target"]) == (0.125, "energy")
+
+
+def test_meter_reconfigure_suggests_saved_multiplier_as_text(flows, monkeypatch):
+    meter = Subentry(
+        data={
+            "name": "Plant", "address": 12, "model": "multical_603",
+            "multiplier": 0.125, "multiplier_target": "energy2",
+        },
+        subentry_type="meter",
+        title="Plant",
+        unique_id="12",
+    )
+    entry = Entry(subentries=[meter])
+    flow = bind_flow(flows.KamstrupMeterFlow(), entry)
+    monkeypatch.setattr(flow, "_get_entry", lambda: entry, raising=False)
+    monkeypatch.setattr(flow, "_get_reconfigure_subentry", lambda: meter, raising=False)
+
+    form = run(flow.async_step_reconfigure())
+    assert form.step_id == "reconfigure"
+    marker, selector = schema_field(form, "multiplier")
+    assert isinstance(selector, TextSelector)
+    assert marker.description == {"suggested_value": "0.125"}
+    assert schema_field(form, "multiplier_target")[0].description == {"suggested_value": "energy2"}
 
 
 def test_tcp_requires_a_port_and_preserves_saved_port_on_reconfigure(flows):
@@ -448,10 +499,10 @@ def test_initial_workbook_setup_saves_only_the_confirmed_rows_from_the_selected_
     workbook = Workbook()
     cooling = workbook.active
     cooling.title = "Cooling"
-    cooling.append(["Name", "Address", "Model"])
-    cooling.append(["Main plant", 12, "403"])
+    cooling.append(["Name", "Address", "Model", "Multiplier"])
+    cooling.append(["Main plant", 12, "403", 1000])
     cooling.append(["Annex", 13, "603"])
-    cooling.append(["Pump", 14, "603"])
+    cooling.append(["Pump", 14, "603", 0.125])
     other = workbook.create_sheet("Other Plant")
     other.append(["Name", "Address", "Model"])
     other.append(["Other plant", 12, "603"])
@@ -471,6 +522,9 @@ def test_initial_workbook_setup_saves_only_the_confirmed_rows_from_the_selected_
     assert preview.step_id == "preview"
     options = schema_field(preview, "meters")[1].config["options"]
     assert [option["value"] for option in options] == ["Cooling:2", "Cooling:3", "Cooling:4"]
+    assert options[0]["label"].endswith(" · ×1000")
+    assert "×" not in options[1]["label"]
+    assert options[2]["label"].endswith(" · ×0.125")
     assert flow.created_entry is None
 
     wrong_sheet = run(flow.async_step_preview({"meters": ["Other Plant:2"]}))
@@ -484,10 +538,15 @@ def test_initial_workbook_setup_saves_only_the_confirmed_rows_from_the_selected_
         "transport": "tcp", "host": "plant.local", "port": 1022, "scan_interval": 300,
     }
     saved = [
-        (meter["title"], meter["unique_id"], meter["data"]["model"]) for meter in result.subentries
+        (
+            meter["title"], meter["unique_id"], meter["data"]["model"],
+            meter["data"]["multiplier"], meter["data"]["multiplier_target"],
+        )
+        for meter in result.subentries
     ]
     assert saved == [
-        ("Main plant", "12", "multical_403"), ("Pump", "14", "multical_603"),
+        ("Main plant", "12", "multical_403", 1000.0, "energy"),
+        ("Pump", "14", "multical_603", 0.125, "energy"),
     ]
 
 
@@ -583,6 +642,7 @@ def test_import_only_previews_and_saves_meters_in_the_selected_worksheet(
     assert (meter.title, meter.data["address"], meter.data["model"]) == (
         "Cooling plant", 12, "multical_403"
     )
+    assert (meter.data["multiplier"], meter.data["multiplier_target"]) == (1.0, "energy")
 
 
 def test_workbook_preview_preserves_row_choices_and_rejects_duplicate_selection(
@@ -628,3 +688,60 @@ def test_workbook_preview_preserves_row_choices_and_rejects_duplicate_selection(
     assert [(meter.title, meter.unique_id) for meter in entry.subentries] == [
         ("Existing", "2"), ("West plant", "7"), ("Annex", "9"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("worksheet_value", "new_multiplier", "new_target", "factor_label"),
+    [
+        (1, 1.0, "energy", "×1"),
+        ("אנרגייה 2 פי 10", 10.0, "energy2", "×10 (Energy 2)"),
+        ("אנרגייה 2 ללא מכפיל", 1.0, "energy2", "×1 (Energy 2)"),
+    ],
+)
+def test_workbook_import_only_updates_selected_explicit_existing_multipliers(
+    flows, monkeypatch, tmp_path, worksheet_value, new_multiplier, new_target, factor_label
+):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Cooling"
+    sheet.append(["Name", "Address", "Model", "Multiplier"])
+    sheet.append(["Name from workbook", 12, "403", worksheet_value])
+    sheet.append(["Blank multiplier", 13, "603"])
+    sheet.append(["New meter", 14, "603", 2.25])
+    stub_upload(flows, monkeypatch, tmp_path, workbook)
+
+    existing = Subentry(
+        data={
+            "name": "Preserved name", "address": 12, "model": "multical_403",
+            "mbus_id": "00001234", "multiplier": 0.125,
+        },
+        subentry_type="meter", title="Preserved name", unique_id="12",
+    )
+    unchanged = Subentry(
+        data={"name": "Annex", "address": 13, "model": "multical_603", "multiplier": 3.0},
+        subentry_type="meter", title="Annex", unique_id="13",
+    )
+    entry = Entry(subentries=[existing, unchanged])
+    flow = bind_flow(flows.KamstrupOptionsFlow(), entry)
+    assert run(flow.async_step_upload({"workbook": "upload"})).step_id == "sheet"
+
+    preview = run(flow.async_step_sheet({"sheet": "Cooling"}))
+    assert preview.step_id == "preview"
+    marker, selector = schema_field(preview, "meters")
+    options = {option["value"]: option["label"] for option in selector.config["options"]}
+    update_key, = [key for key, label in options.items() if label.endswith(f"×0.125 → {factor_label}")]
+    assert set(options) == {update_key, "Cooling:4"}
+    assert marker.default == ["Cooling:4"]
+    assert entry.subentries == [existing, unchanged]
+
+    result = run(flow.async_step_preview({"meters": [update_key, "Cooling:4"]}))
+    assert result.reason == "meters_and_multipliers_saved"
+    assert result.description_placeholders == {"added": "1", "updated": "1"}
+    updated, kept, added = entry.subentries
+    assert updated == replace(existing, data={
+        **existing.data, "multiplier": new_multiplier, "multiplier_target": new_target,
+    })
+    assert kept is unchanged
+    assert (added.unique_id, added.data["multiplier"], added.data["multiplier_target"]) == (
+        "14", 2.25, "energy"
+    )

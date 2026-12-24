@@ -14,7 +14,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MODELS, SUBENTRY_METER, TRANSPORT_ETC_II
+from .const import (
+    DEFAULT_MULTIPLIER,
+    DEFAULT_MULTIPLIER_TARGET,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MODELS,
+    SUBENTRY_METER,
+    TRANSPORT_ETC_II,
+)
 from .decoder import DecodeError, MeterReading, decode_meter
 from .etc_ii import EtcIIAddressError, async_read_etc_ii, get_etc_ii_unit
 from .mbus import MBusConnection, MBusError
@@ -60,6 +68,8 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
         self._wake_gateway = wake
         self.address = subentry.data["address"]
         self.model = subentry.data["model"]
+        self.multiplier = subentry.data.get("multiplier", DEFAULT_MULTIPLIER)
+        self.multiplier_target = subentry.data.get("multiplier_target", DEFAULT_MULTIPLIER_TARGET)
         self.expected_id = subentry.data.get("mbus_id")
         self.last_sample: MeterSample | None = None
         self.poll_status = "waiting"
@@ -88,6 +98,11 @@ class MeterCoordinator(DataUpdateCoordinator[MeterSample]):
                 reading = decode_meter(
                     frames, expected_model=self.model, expected_mbus_id=self.expected_id
                 )
+            reading = reading.with_multiplier(
+                self.multiplier,
+                self.multiplier_target,
+                cooling_register=self.gateway_settings.get("cooling_register"),
+            )
         except MBusError as err:
             status, error = "communication_error", err
         except DecodeError as err:

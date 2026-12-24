@@ -46,6 +46,7 @@ from .config_model import (
     WorkbookError,
     WorkbookImport,
     WorkbookIssue,
+    WorkbookMeter,
     endpoint_key,
     gateway_data,
     list_meter_worksheets,
@@ -55,6 +56,8 @@ from .config_model import (
 from .const import (
     BAUD_RATES,
     COOLING_REGISTERS,
+    DEFAULT_MULTIPLIER,
+    DEFAULT_MULTIPLIER_TARGET,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     ETC_II_MAX_ADDRESS,
@@ -62,6 +65,7 @@ from .const import (
     ETC_II_REGISTER_FORMATS,
     ETC_II_UNIT,
     MODELS,
+    MULTIPLIER_TARGETS,
     SUBENTRY_METER,
     TRANSPORT_ETC_II,
 )
@@ -124,6 +128,12 @@ _METER_SCHEMA = probatio.Schema(
             )
         ),
         probatio.Optional("mbus_id"): TextSelector(),
+        probatio.Optional("multiplier"): TextSelector(),
+        probatio.Optional("multiplier_target", default=DEFAULT_MULTIPLIER_TARGET): SelectSelector(
+            SelectSelectorConfig(
+                options=list(MULTIPLIER_TARGETS), translation_key="multiplier_target"
+            )
+        ),
         probatio.Optional("test_connection", default=False): BooleanSelector(),
     }
 )
@@ -214,6 +224,12 @@ def _issue_details(workbook: WorkbookImport) -> dict[str, str]:
     }
 
 
+
+def _multiplier_label(multiplier: float, target: str) -> str:
+    factor = f"×{multiplier:g}"
+    return f"{factor} (Energy 2)" if target == "energy2" else factor
+
+
 class _MeterSetupFlow(ConfigEntryBaseFlow):
     """Add meters during gateway creation or through its options."""
 
@@ -224,11 +240,15 @@ class _MeterSetupFlow(ConfigEntryBaseFlow):
     def _gateway_settings(self) -> Mapping[str, Any]:
         raise NotImplementedError
 
-    def _existing_addresses(self) -> set[int]:
-        return set()
+    def _existing_meters(self) -> dict[int, ConfigSubentry]:
+        return {}
 
     def _save_meters(
-        self, meters: list[dict[str, Any]], *, reason: str
+        self,
+        meters: list[dict[str, Any]],
+        *,
+        reason: str,
+        multiplier_updates: tuple[tuple[ConfigSubentry, float, str], ...] = (),
     ) -> ConfigFlowResult:
         raise NotImplementedError
 
@@ -239,10 +259,10 @@ class _MeterSetupFlow(ConfigEntryBaseFlow):
         if user_input is not None:
             gateway = self._gateway_settings()
             try:
-                meter = _validate_meter(user_input, self._existing_addresses(), gateway["transport"])
+                meter = _validate_meter(user_input, set(self._existing_meters()), gateway["transport"])
                 if user_input.get("test_connection"):
                     await _probe_meter(self.hass, gateway, meter)
-                    if meter["address"] in self._existing_addresses():
+                    if meter["address"] in self._existing_meters():
                         raise ConfigurationError("address", "duplicate_address")
             except ConfigurationError as err:
                 errors[err.field] = err.code
@@ -327,12 +347,46 @@ class _MeterSetupFlow(ConfigEntryBaseFlow):
     async def async_step_preview(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        existing = self._existing_addresses()
-        candidates = {
-            f"{meter.sheet}:{meter.row}": meter
-            for meter in self._workbook.meters
-            if meter.data["address"] not in existing
-        }
+        existing = self._existing_meters()
+        candidates: dict[str, WorkbookMeter] = {}
+        updates: dict[str, tuple[ConfigSubentry, float, str]] = {}
+        options = []
+        for meter in self._workbook.meters:
+            address = meter.data["address"]
+            model = meter.data["model"]
+            multiplier = meter.data["multiplier"]
+            target = meter.data["multiplier_target"]
+            factor = _multiplier_label(multiplier, target)
+            key = f"{meter.sheet}:{meter.row}"
+            name = meter.data["name"]
+            previous = existing.get(address)
+            if previous is not None:
+                previous_multiplier = previous.data.get("multiplier", DEFAULT_MULTIPLIER)
+                previous_target = previous.data.get("multiplier_target", DEFAULT_MULTIPLIER_TARGET)
+                factor_matches = multiplier == previous_multiplier and (
+                    multiplier == DEFAULT_MULTIPLIER or target == previous_target
+                )
+                row_id = meter.data.get("mbus_id")
+                if (
+                    not meter.multiplier_provided
+                    or factor_matches
+                    or model != previous.data.get("model")
+                    or (row_id and row_id != previous.data.get("mbus_id"))
+                ):
+                    continue
+                # Invalidate an earlier selection if the existing meter or its
+                # configured multiplier changes while the preview is open.
+                key = f"{key}:multiplier:{previous.subentry_id}:{previous_multiplier}:{previous_target}"
+                name = previous.title
+                suffix = f" · {_multiplier_label(previous_multiplier, previous_target)} → {factor}"
+                updates[key] = (previous, multiplier, target)
+            else:
+                suffix = f" · {factor}" if multiplier != DEFAULT_MULTIPLIER else ""
+            candidates[key] = meter
+            options.append({
+                "value": key,
+                "label": f"{address} · {name} · {MODELS[model]} · {meter.sheet} #{meter.row}{suffix}",
+            })
         if not candidates:
             return self.async_abort(
                 reason="no_new_addresses",
@@ -350,25 +404,22 @@ class _MeterSetupFlow(ConfigEntryBaseFlow):
                 if len({meter["address"] for meter in meters}) != len(meters):
                     errors["meters"] = "duplicate_selection"
                 else:
-                    return self._save_meters(meters, reason="meters_imported")
+                    return self._save_meters(
+                        [candidates[key].data for key in selected if key not in updates],
+                        reason="meters_imported",
+                        multiplier_updates=tuple(updates[key] for key in selected if key in updates),
+                    )
         schema = probatio.Schema(
             {
                 probatio.Required(
                     "meters",
-                    default=[key for key, meter in candidates.items()
-                             if address_counts[meter.data["address"]] == 1],
+                    default=[
+                        key for key, meter in candidates.items()
+                        if key not in updates and address_counts[meter.data["address"]] == 1
+                    ],
                 ): SelectSelector(
                     SelectSelectorConfig(
-                        options=[
-                            {
-                                "value": key,
-                                "label": (
-                                    f"{meter.data['address']} · {meter.data['name']} · "
-                                    f"{MODELS[meter.data['model']]} · {meter.sheet} #{meter.row}"
-                                ),
-                            }
-                            for key, meter in candidates.items()
-                        ],
+                        options=options,
                         multiple=True,
                         mode=SelectSelectorMode.DROPDOWN,
                     )
@@ -498,7 +549,11 @@ class KamstrupConfigFlow(_MeterSetupFlow, ConfigFlow, domain=DOMAIN):
         return self._gateway_data
 
     def _save_meters(
-        self, meters: list[dict[str, Any]], *, reason: str = ""
+        self,
+        meters: list[dict[str, Any]],
+        *,
+        reason: str = "",
+        multiplier_updates: tuple[tuple[ConfigSubentry, float, str], ...] = (),
     ) -> ConfigFlowResult:
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
@@ -555,6 +610,7 @@ class KamstrupMeterFlow(ConfigSubentryFlow):
         if suggested is None and existing is not None:
             suggested = {key: value for key, value in existing.data.items() if value is not None}
             suggested["address"] = str(existing.data["address"])
+            suggested["multiplier"] = str(existing.data.get("multiplier", DEFAULT_MULTIPLIER))
         return self.async_show_form(
             step_id=step,
             data_schema=self.add_suggested_values_to_schema(_METER_SCHEMA, suggested),
@@ -574,15 +630,32 @@ class KamstrupOptionsFlow(_MeterSetupFlow, OptionsFlow):
     def _gateway_settings(self) -> Mapping[str, Any]:
         return self.config_entry.data
 
-    def _existing_addresses(self) -> set[int]:
-        return _configured_addresses(self.config_entry)
+    def _existing_meters(self) -> dict[int, ConfigSubentry]:
+        return {
+            meter.data["address"]: meter
+            for meter in self.config_entry.get_subentries_of_type(SUBENTRY_METER)
+        }
 
     def _save_meters(
-        self, meters: list[dict[str, Any]], *, reason: str
+        self,
+        meters: list[dict[str, Any]],
+        *,
+        reason: str,
+        multiplier_updates: tuple[tuple[ConfigSubentry, float, str], ...] = (),
     ) -> ConfigFlowResult:
         entry = self.config_entry
         for meter in meters:
             self.hass.config_entries.async_add_subentry(entry, ConfigSubentry(**_subentry_data(meter)))
+        for meter, multiplier, target in multiplier_updates:
+            self.hass.config_entries.async_update_subentry(
+                entry, meter,
+                data={**meter.data, "multiplier": multiplier, "multiplier_target": target},
+            )
+        if multiplier_updates:
+            return self.async_abort(
+                reason="meters_and_multipliers_saved",
+                description_placeholders={"added": str(len(meters)), "updated": str(len(multiplier_updates))},
+            )
         if reason == "meters_imported":
             return self.async_abort(
                 reason=reason, description_placeholders={"count": str(len(meters))}

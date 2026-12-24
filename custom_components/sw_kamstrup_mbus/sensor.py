@@ -174,6 +174,8 @@ class MeterDiagnostic(CoordinatorEntity[MeterCoordinator], SensorEntity):
         last = meter.last_sample
         attributes = {
             "primary_address": meter.address,
+            "multiplier": meter.multiplier,
+            "multiplier_target": meter.multiplier_target,
             "meter_online": meter.poll_status == "ok",
             "last_successful_read": last.captured_at.isoformat() if last else None,
             "mbus_id": last.reading.mbus_id if last else meter.expected_id,

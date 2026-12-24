@@ -46,16 +46,28 @@ For ETC II, check the meter’s **M-Bus poll status** sensor. Its `etc_ii_regist
 
 For an existing gateway, open its options in **Settings → Devices & services → SW Kamstrup M-Bus**. Choose **Add meter manually** or **Import Excel**. The integration page also supports the Home Assistant **Add meter** action.
 
-For manual setup, enter a name, the primary M-Bus address (0–250 for raw M-Bus or 1–240 for ETC II), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. A meter can be added before it responds to polling.
+For manual setup, enter a name, the primary M-Bus address (0–250 for raw M-Bus or 1–240 for ETC II), and the MULTICAL model. If you know the M-Bus ID in the telegram header, you can also enter it to verify the meter identity. Set **Meter multiplier** to scale cumulative energy readings. Leave it blank to use 1. Under **Energy counters to scale**, choose **All energy counters** or **ETC II Energy 2 only**. A meter can be added before it responds to polling.
 
-Upload an `.xlsx` workbook and choose the worksheet that contains the meter list. Use columns for the name, primary M-Bus address, and model. The importer recognizes Hebrew and English headings. The preview contains rows from the selected worksheet and shows each meter’s source row. Rows with missing or unsupported data are listed for review. Existing addresses are skipped, and when several rows share a new address you can select one of them. Review the selection and confirm before saving. To import a different worksheet, start another import.
+Upload an `.xlsx` workbook and choose the worksheet that contains the meter list. Use columns for the name, primary M-Bus address, and model. The importer recognizes Hebrew and English headings. The preview contains rows from the selected worksheet and shows each meter’s source row. Rows with missing or unsupported data are listed for review. When several rows share an address, select the row that matches the meter. Review the selection and confirm before saving. To import a different worksheet, start another import.
+
+To update a configured meter, use a row with the same primary address and model. If the row includes an M-Bus ID, it must match the configured ID. Select each change you want to apply in the preview. Confirming it saves the factor and which energy counters it applies to. A blank multiplier cell leaves both settings in place.
 
 The optional `mbus_id` column holds the M-Bus telegram identifier. Keep leading zeroes by formatting the cell as text. A physical serial-number column is not used as the M-Bus ID.
 
-| name | address | model | mbus_id |
-| --- | --- | --- | --- |
-| Plant room | 12 | MULTICAL 403 | 00123456 |
-| North wing | 13 | MULTICAL 603 | |
+The optional `multiplier` column (Hebrew `מכפיל`) accepts positive numbers, including decimals. A plain number applies to all cumulative energy counters. A missing column or blank cell uses 1 for a new meter. To change a multiplier or its target individually, edit the meter in Home Assistant.
+
+| name | address | model | mbus_id | multiplier |
+| --- | --- | --- | --- | --- |
+| Plant room | 12 | MULTICAL 403 | 00123456 | 2.5 |
+| North wing | 13 | MULTICAL 603 | | |
+
+For installations using ETC II Energy 2, the notes in the table also work as cell values.
+
+| Multiplier cell | Factor | Energy counters to scale |
+| --- | --- | --- |
+| `2.5` | 2.5 | All energy counters |
+| `אנרגייה 2 פי 10` | 10 | ETC II Energy 2 only |
+| `אנרגייה 2 ללא מכפיל` or `אנרגייה 2 בלי מכפיל` | 1 | ETC II Energy 2 only |
 
 ## Measurements and polling
 
@@ -71,15 +83,17 @@ Measurements available through raw M-Bus depend on the meter and its datagram.
 | Supply and return temperatures and their difference | °C and K |
 | Operating and error hours, info code, optional pressure and additional probe values | Depends on the telegram |
 
+The meter multiplier applies after the selected energy counters are decoded to kWh. If the target is **ETC II Energy 2 only**, it also applies to the cooling energy sensor when the gateway’s **Cooling counter** is set to **Energy 2**. Check the effective `multiplier` and `multiplier_target` in the meter’s **M-Bus poll status** diagnostic.
+
 The cooling counter is the primary consumption sensor. Home Assistant can record long-term statistics for it using the cumulative counter. A cooling-only telegram can carry the cooling counter as an ordinary energy record. A combined telegram must identify cooling explicitly or establish the meaning of its current E3 record. If the meter does not report usable cooling energy, that sensor remains unavailable. [Wired M-Bus records](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/62438-downloadOriginal?v=9d747cba#page=15) · [Kamstrup datagram profiles](https://kamstrup-delivery.sitecorecontenthub.cloud/api/public/content/59525-downloadOriginal?v=c57440b5#page=4)
 
 The master polls one configured address at a time. Its default and minimum interval are 300 seconds. Raw M-Bus reads the meter’s current telegram. ETC II mode reads the gateway’s Modbus registers. The integration does not change meter settings. For raw M-Bus, the diagnostic sensor exposes `primary_address`, `mbus_id`, `mbus_status`, `last_successful_read` and `cooling_reported`. The last successful read timestamp advances when values stay unchanged.
 
-For an ARX connection, use the meter's registered Home Assistant entity IDs and verify each state’s unit. Compute period consumption from the difference between verified cumulative readings. Preserve unavailable states as missing data. Confirm the continuity of the counter before comparing readings across a meter replacement or reset.
+ARX can read cumulative energy in kWh directly from the meter’s registered Home Assistant entities. Home Assistant has already applied the configured multiplier to the selected energy counters. Compute period consumption from the difference between verified readings of the same counter under the same settings. After changing a multiplier or its target, use the first verified reading under the new settings as the baseline for future consumption. Preserve unavailable states as missing data and check counter continuity after a meter replacement or reset.
 
 ## Pilot verification
 
-Start with one physical meter. Verify its address and identification against the master or meter configuration. Select **Test M-Bus reading before saving** in the manual meter form to check the configured address and meter identity. Compare its reported readings and units with the meter display, then check that readings continue to update on subsequent polls. Repeat on each connection type you plan to use.
+Start with one physical meter. Verify its address and identification against the master or meter configuration. Select **Test M-Bus reading before saving** in the manual meter form to check the configured address and meter identity. Compare its reported values and units with the meter display. For an energy counter selected for scaling, multiply the display reading by the configured factor before comparing. Check that readings continue to update on subsequent polls. Repeat on each connection type you plan to use.
 
 Over raw M-Bus TCP, if the connection opens and the log reports a timeout waiting for the SND_NKE acknowledgment, polling stopped at link initialization before requesting a meter reading.
 

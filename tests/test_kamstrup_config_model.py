@@ -46,10 +46,83 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(
             [record.data for record in result.meters],
             [
-                {"name": "Plant room", "address": 0, "model": "multical_403", "mbus_id": "00123456"},
-                {"name": "North wing", "address": 250, "model": "multical_603", "mbus_id": "00654321"},
-                {"name": "Workshop", "address": 1, "model": "multical_403", "mbus_id": None},
+                {"name": "Plant room", "address": 0, "model": "multical_403",
+                 "mbus_id": "00123456", "multiplier": 1.0, "multiplier_target": "energy"},
+                {"name": "North wing", "address": 250, "model": "multical_603",
+                 "mbus_id": "00654321", "multiplier": 1.0, "multiplier_target": "energy"},
+                {"name": "Workshop", "address": 1, "model": "multical_403",
+                 "mbus_id": None, "multiplier": 1.0, "multiplier_target": "energy"},
             ],
+        )
+        self.assertFalse(any(record.multiplier_provided for record in result.meters))
+
+    def test_workbook_multiplier_distinguishes_blanks_from_explicit_values(self):
+        self.write_roster(
+            ("Name", "Address", "Model", "Multiplier"),
+            [
+                ("Fractional factor", 12, "403", 1.025),
+                ("Explicit default", 13, "603", 1),
+                ("Blank cell", 14, "403", None),
+                ("Whitespace", 15, "403", "   "),
+            ],
+        )
+
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual(result.issues, [])
+        self.assertEqual(
+            [
+                (record.data["multiplier"], record.data["multiplier_target"], record.multiplier_provided)
+                for record in result.meters
+            ],
+            [(1.025, "energy", True), (1.0, "energy", True), (1.0, "energy", False), (1.0, "energy", False)],
+        )
+
+    def test_workbook_energy_two_notes_preserve_target_and_explicit_default(self):
+        self.write_roster(
+            ("Name", "Address", "Model", "מכפיל"),
+            [
+                ("Energy Two", 12, "603", "אנרגייה 2 פי 10"),
+                ("No change in scale", 13, "603", "אנרגייה 2 ללא מכפיל"),
+                ("Fractional factor", 14, "603", "\u200fאנרגיה  2 פי 0.25"),
+                ("Invalid factor", 15, "603", "אנרגייה 2 פי 0"),
+                ("Unknown target", 16, "603", "אנרגייה 3 פי 10"),
+            ],
+        )
+
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual(
+            [
+                (record.row, record.data["multiplier"], record.data["multiplier_target"], record.multiplier_provided)
+                for record in result.meters
+            ],
+            [(2, 10.0, "energy2", True), (3, 1.0, "energy2", True), (4, 0.25, "energy2", True)],
+        )
+        self.assertEqual(
+            result.issues,
+            [WorkbookIssue("Sheet", row, "invalid_row", "multiplier") for row in (5, 6)],
+        )
+
+    def test_invalid_workbook_multiplier_reports_its_row(self):
+        self.write_roster(
+            ("Name", "Address", "Model", "Multiplier"),
+            [
+                ("Wrong type", 12, "403", True),
+                ("Wrong scale", 13, "403", 0),
+                ("Wrong text", 14, "603", "N/A"),
+                ("Valid factor", 15, "603", 2.5),
+            ],
+        )
+
+        result = load_meter_workbook(self.upload_path)
+
+        self.assertEqual(
+            [(record.row, record.data["multiplier"]) for record in result.meters], [(5, 2.5)]
+        )
+        self.assertEqual(
+            result.issues,
+            [WorkbookIssue("Sheet", row, "invalid_row", "multiplier") for row in (2, 3, 4)],
         )
 
     def test_combined_rosters_skip_electricity_and_use_hebrew_hvac_headers(self):
@@ -63,8 +136,8 @@ class WorkbookTests(unittest.TestCase):
         hvac.append(("Gateway", "Subnet Mask", "כתובת IP"))
         hvac.append(("192.0.2.1", "255.255.255.0", "192.0.2.100"))
         hvac.append((None,))
-        hvac.append(("כתובת", "מספר מונה (S/N)", "סוג מונה\n(Type)", "מיקום וקומה", "שם דייר"))
-        hvac.append((12, 87654321, "603С619", "Floor 1", "Cooling 1"))
+        hvac.append(("כתובת", "מספר מונה (S/N)", "סוג מונה\n(Type)", "מיקום וקומה", "שם דייר", "מכפיל"))
+        hvac.append((12, 87654321, "603С619", "Floor 1", "Cooling 1", 0.75))
         hvac.append((13, 87654322, "403TH0619", "Floor 2", "Cooling 2"))
         hvac.append((14, 87654323, None, "Floor 3", "Unknown model"))
         hvac.append((None, None, None, "Notes for the installer"))
@@ -79,9 +152,12 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(
             [(record.sheet, record.row, record.data) for record in result.meters],
             [
-                ('מ"א', 5, {"name": "Cooling 1", "address": 12, "model": "multical_603", "mbus_id": None}),
-                ('מ"א', 6, {"name": "Cooling 2", "address": 13, "model": "multical_403", "mbus_id": None}),
-                ("Other gateway", 2, {"name": "Cooling 3", "address": 12, "model": "multical_603", "mbus_id": None}),
+                ('מ"א', 5, {"name": "Cooling 1", "address": 12, "model": "multical_603",
+                           "mbus_id": None, "multiplier": 0.75, "multiplier_target": "energy"}),
+                ('מ"א', 6, {"name": "Cooling 2", "address": 13, "model": "multical_403",
+                           "mbus_id": None, "multiplier": 1.0, "multiplier_target": "energy"}),
+                ("Other gateway", 2, {"name": "Cooling 3", "address": 12, "model": "multical_603",
+                                        "mbus_id": None, "multiplier": 1.0, "multiplier_target": "energy"}),
             ],
         )
         self.assertEqual(result.issues, [WorkbookIssue('מ"א', 7, "invalid_row", "model")])
@@ -184,6 +260,32 @@ class ConfigModelTests(unittest.TestCase):
                 with self.assertRaises(ConfigurationError) as raised:
                     meter_data({"name": "Meter", "address": address, "model": "403"})
                 self.assertEqual(raised.exception.field, "address")
+
+    def test_manual_meter_accepts_positive_numeric_multiplier(self):
+        meter = {"name": "Meter", "address": 12, "model": "403"}
+        self.assertEqual(meter_data(meter)["multiplier"], 1.0)
+        for value, expected in ((None, 1.0), ("", 1.0), (2, 2.0), (" 0.125 ", 0.125)):
+            with self.subTest(value=value):
+                result = meter_data({**meter, "multiplier": value})["multiplier"]
+                self.assertIsInstance(result, float)
+                self.assertEqual(result, expected)
+
+    def test_manual_meter_rejects_invalid_multiplier(self):
+        meter = {"name": "Meter", "address": 12, "model": "403"}
+        for value in (False, True, 0, -0.25, "invalid", "NaN", float("inf"), "-inf", "1e309"):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigurationError) as raised:
+                    meter_data({**meter, "multiplier": value})
+                self.assertEqual(raised.exception.field, "multiplier")
+                self.assertEqual(raised.exception.code, "invalid_multiplier")
+
+    def test_manual_meter_validates_multiplier_target(self):
+        meter = {"name": "Meter", "address": 12, "model": "603", "multiplier": "10"}
+        self.assertEqual(meter_data(meter)["multiplier_target"], "energy")
+        self.assertEqual(meter_data({**meter, "multiplier_target": "energy2"})["multiplier_target"], "energy2")
+        with self.assertRaises(ConfigurationError) as raised:
+            meter_data({**meter, "multiplier_target": "flow"})
+        self.assertEqual(raised.exception.field, "multiplier_target")
 
     def test_tcp_gateway_normalizes_ipv6_port_and_polling_default(self):
         title, data = gateway_data(

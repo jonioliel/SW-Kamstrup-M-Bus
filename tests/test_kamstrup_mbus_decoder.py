@@ -165,3 +165,52 @@ def test_identity_and_frame_shape_are_checked():
         decoder.decode_meter(
             (telegram("", header=bytes.fromhex("ff 02 00 71 2d 2c")),), expected_model="multical_403"
         )
+
+
+def test_meter_multiplier_adjusts_energy_after_decoding():
+    reading = decoder.MeterReading(
+        mbus_id="00001234", serial_number="12345", model="multical_603",
+        medium=0x0D, status=0, register_format="fixed_point",
+        values={
+            "cooling_energy": 100.0, "heating_energy": 4.0,
+            "etc_energy_1": 4.0, "etc_energy_2": 100.0, "thermal_power": -2.0,
+            "volume": 80.0, "volume_flow": 0.7, "flow_temperature": 8.5,
+        },
+    )
+    adjusted = reading.with_multiplier(2.5)
+    assert adjusted.values == {
+        "cooling_energy": 250.0, "heating_energy": 10.0,
+        "etc_energy_1": 10.0, "etc_energy_2": 250.0, "thermal_power": -2.0,
+        "volume": 80.0, "volume_flow": 0.7, "flow_temperature": 8.5,
+    }
+    assert reading.values["cooling_energy"] == 100.0
+    assert adjusted.mbus_id == reading.mbus_id
+    assert adjusted.register_format == "fixed_point"
+    assert reading.with_multiplier(1.0) is reading
+
+
+def test_meter_multiplier_preserves_missing_values_and_omits_overflow():
+    reading = decoder.MeterReading(
+        mbus_id=None, serial_number=None, model="multical_403", medium=None, status=None,
+        values={"cooling_energy": 1e10, "flow_temperature": 8.0},
+    )
+    adjusted = reading.with_multiplier(1e300)
+    assert adjusted.values == {"flow_temperature": 8.0}
+
+
+
+@pytest.mark.parametrize("cooling_register, expected_cooling", [("energy2", 321.0), ("energy1", 12.3)])
+def test_energy2_multiplier_scales_only_its_counter_and_mapped_cooling(cooling_register, expected_cooling):
+    reading = decoder.MeterReading(
+        mbus_id=None, serial_number=None, model="multical_603", medium=None, status=None,
+        values={
+            "etc_energy_1": 12.3, "etc_energy_2": 32.1,
+            "cooling_energy": 32.1 if cooling_register == "energy2" else 12.3,
+            "thermal_power": -0.7,
+        },
+    )
+    adjusted = reading.with_multiplier(10, "energy2", cooling_register=cooling_register)
+    assert adjusted.values == {
+        "etc_energy_1": 12.3, "etc_energy_2": 321.0,
+        "cooling_energy": expected_cooling, "thermal_power": -0.7,
+    }

@@ -1,8 +1,13 @@
 """Decode the current values of a wired Kamstrup MULTICAL M-Bus response."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from struct import unpack
+
+from .const import DEFAULT_MULTIPLIER, DEFAULT_MULTIPLIER_TARGET
+
+
+_ENERGY_FIELDS = {"cooling_energy", "heating_energy", "etc_energy_1", "etc_energy_2"}
 
 
 class DecodeError(ValueError):
@@ -20,6 +25,32 @@ class MeterReading:
     status: int | None
     values: dict[str, int | float]
     register_format: str | None = None
+
+    def with_multiplier(
+        self,
+        multiplier: float,
+        target: str = DEFAULT_MULTIPLIER_TARGET,
+        *,
+        cooling_register: str | None = None,
+    ) -> "MeterReading":
+        """Apply the meter factor to the selected energy counters in kWh."""
+        if multiplier == DEFAULT_MULTIPLIER:
+            return self
+
+        fields = _ENERGY_FIELDS
+        if target == "energy2":
+            fields = {"etc_energy_2"}
+            if cooling_register == "energy2":
+                fields.add("cooling_energy")
+
+        values = self.values.copy()
+        for field in fields & values.keys():
+            adjusted = values[field] * multiplier
+            if isfinite(adjusted):
+                values[field] = adjusted
+            else:
+                del values[field]
+        return replace(self, values=values)
 
 
 @dataclass(frozen=True)

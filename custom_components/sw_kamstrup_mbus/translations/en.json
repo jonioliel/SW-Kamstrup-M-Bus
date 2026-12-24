@@ -66,10 +66,14 @@
           "model": "Kamstrup model",
           "address": "Primary M-Bus address",
           "mbus_id": "Expected M-Bus ID (optional)",
+          "multiplier": "Meter multiplier (optional)",
+          "multiplier_target": "Energy counters to scale",
           "test_connection": "Test M-Bus reading before saving"
         },
         "data_description": {
           "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+          "multiplier": "Multiply the selected cumulative energy readings. Leave blank to use 1.",
+          "multiplier_target": "Use All energy counters for the meter’s energy readings. Choose ETC II Energy 2 only to scale that counter and any cooling sensor mapped to it.",
           "test_connection": "Poll only this address. Leave off to save a meter that is offline."
         }
       },
@@ -160,6 +164,8 @@
       "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
       "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
       "invalid_mbus_id": "Enter up to eight decimal digits.",
+      "invalid_multiplier": "Enter a finite number greater than zero or leave the multiplier blank.",
+      "invalid_multiplier_target": "Choose All energy counters or ETC II Energy 2 only.",
       "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
       "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
       "duplicate_address": "This address is already configured on the gateway.",
@@ -193,10 +199,14 @@
             "model": "Kamstrup model",
             "address": "Primary M-Bus address",
             "mbus_id": "Expected M-Bus ID (optional)",
+            "multiplier": "Meter multiplier (optional)",
+            "multiplier_target": "Energy counters to scale",
             "test_connection": "Test M-Bus reading before saving"
           },
           "data_description": {
             "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+            "multiplier": "Multiply the selected cumulative energy readings. Leave blank to use 1.",
+            "multiplier_target": "Use All energy counters for the meter’s energy readings. Choose ETC II Energy 2 only to scale that counter and any cooling sensor mapped to it.",
             "test_connection": "Poll only this address. Leave off to save a meter that is offline."
           }
         },
@@ -207,10 +217,14 @@
             "model": "Kamstrup model",
             "address": "Primary M-Bus address",
             "mbus_id": "Expected M-Bus ID (optional)",
+            "multiplier": "Meter multiplier (optional)",
+            "multiplier_target": "Energy counters to scale",
             "test_connection": "Test M-Bus reading before saving"
           },
           "data_description": {
             "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+            "multiplier": "Multiply the selected cumulative energy readings. Leave blank to use 1.",
+            "multiplier_target": "Use All energy counters for the meter’s energy readings. Choose ETC II Energy 2 only to scale that counter and any cooling sensor mapped to it.",
             "test_connection": "Poll only this address. Leave off to save a meter that is offline."
           }
         }
@@ -221,6 +235,8 @@
         "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
         "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
         "invalid_mbus_id": "Enter up to eight decimal digits.",
+        "invalid_multiplier": "Enter a finite number greater than zero or leave the multiplier blank.",
+        "invalid_multiplier_target": "Choose All energy counters or ETC II Energy 2 only.",
         "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
         "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
         "duplicate_address": "This address is already configured on the gateway."
@@ -246,10 +262,14 @@
           "model": "Kamstrup model",
           "address": "Primary M-Bus address",
           "mbus_id": "Expected M-Bus ID (optional)",
+          "multiplier": "Meter multiplier (optional)",
+          "multiplier_target": "Energy counters to scale",
           "test_connection": "Test M-Bus reading before saving"
         },
         "data_description": {
           "mbus_id": "Use the decimal ID in the M-Bus telegram header, up to eight digits.",
+          "multiplier": "Multiply the selected cumulative energy readings. Leave blank to use 1.",
+          "multiplier_target": "Use All energy counters for the meter’s energy readings. Choose ETC II Energy 2 only to scale that counter and any cooling sensor mapped to it.",
           "test_connection": "Poll only this address. Leave off to save a meter that is offline."
         }
       },
@@ -269,9 +289,9 @@
       },
       "preview": {
         "title": "Review meters",
-        "description": "Review the list before adding meters. Addresses already configured are skipped ({skipped}). If an address appears more than once, select the correct row.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
+        "description": "Select the meters to add and the multiplier changes to apply. Each change shows the current and proposed factors and their energy counters. Rows skipped for existing addresses ({skipped}). If an address appears more than once, select the correct row.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
         "data": {
-          "meters": "Meters to add"
+          "meters": "Meters to add or update"
         }
       }
     },
@@ -281,6 +301,8 @@
       "invalid_etc_ii_address": "Enter a primary M-Bus address from 1 to 240 for ETC II.",
       "invalid_model": "Choose MULTICAL 403 or MULTICAL 603.",
       "invalid_mbus_id": "Enter up to eight decimal digits.",
+      "invalid_multiplier": "Enter a finite number greater than zero or leave the multiplier blank.",
+      "invalid_multiplier_target": "Choose All energy counters or ETC II Energy 2 only.",
       "meter_connection_failed": "Could not read the meter. Check the gateway’s configured protocol and endpoint, and the primary M-Bus address.",
       "meter_telegram_failed": "A reply arrived, but the telegram was invalid or the model or M-Bus ID did not match. Check the meter settings.",
       "duplicate_address": "This address is already configured on the gateway.",
@@ -296,6 +318,7 @@
     "abort": {
       "no_new_addresses": "All eligible addresses in the selected worksheet are already on this gateway.\n\nRows to review ({invalid}). Sheet and row number are followed by the field to check.\n\n{issues}\n\nAdditional rows ({more}).",
       "meters_imported": "Added {count} meters.",
+      "meters_and_multipliers_saved": "Added {added} meters and updated {updated} meter multipliers.",
       "meter_added": "Meter added."
     }
   },
@@ -312,6 +335,12 @@
         "auto": "Auto",
         "fixed_point": "Fixed-point integer",
         "float32": "IEEE 754 float (32-bit)"
+      }
+    },
+    "multiplier_target": {
+      "options": {
+        "energy": "All energy counters",
+        "energy2": "ETC II Energy 2 only"
       }
     }
   },
@@ -375,7 +404,19 @@
         "name": "Temperature T4"
       },
       "poll_status": {
-        "name": "M-Bus poll status"
+        "name": "M-Bus poll status",
+        "state_attributes": {
+          "multiplier": {
+            "name": "Meter multiplier"
+          },
+          "multiplier_target": {
+            "name": "Energy counters scaled",
+            "state": {
+              "energy": "All energy counters",
+              "energy2": "ETC II Energy 2 only"
+            }
+          }
+        }
       }
     }
   }

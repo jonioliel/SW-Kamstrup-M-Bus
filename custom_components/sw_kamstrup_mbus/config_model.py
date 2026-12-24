@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from io import SEEK_END, BytesIO
 from ipaddress import ip_address
 from itertools import islice
+from math import isfinite
 from pathlib import Path
 import re
 from typing import Any
@@ -19,11 +20,14 @@ from openpyxl.utils.exceptions import InvalidFileException
 from .const import (
     BAUD_RATES,
     COOLING_REGISTERS,
+    DEFAULT_MULTIPLIER,
+    DEFAULT_MULTIPLIER_TARGET,
     DEFAULT_SCAN_INTERVAL,
     ETC_II_PORT,
     ETC_II_REGISTER_FORMATS,
     ETC_II_UNIT,
     MODELS,
+    MULTIPLIER_TARGETS,
     TRANSPORT_ETC_II,
 )
 
@@ -48,6 +52,8 @@ _HEADINGS = {
     "סוג מונה (type)": "model",
     "mbus_id": "mbus_id",
     "m-bus id": "mbus_id",
+    "multiplier": "multiplier",
+    "מכפיל": "multiplier",
 }
 _REQUIRED_HEADINGS = {"name", "address", "model"}
 _HEADER_SCAN_ROWS = 128
@@ -57,6 +63,7 @@ _MAX_ROSTER_ROWS = 1000
 MAX_WORKBOOK_BYTES = 5 * 1024 * 1024
 _DIRECTION_MARKS = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _TYPE_CODE = re.compile(r"403[a-z][a-z0-9][0-9]{4}|603[abcdefghmsu][0-9]{3}")
+_ENERGY2_MULTIPLIER = re.compile(r"אנרגיי?ה 2 (?:פי (?P<factor>\S+)|(?:ללא|בלי) מכפיל)")
 
 
 class ConfigurationError(ValueError):
@@ -79,6 +86,7 @@ class WorkbookMeter:
     data: dict[str, Any]
     sheet: str
     row: int
+    multiplier_provided: bool = False
 
 
 @dataclass(frozen=True)
@@ -169,8 +177,26 @@ def endpoint_key(data: Mapping[str, Any]) -> str:
     return f"serial:{data['serial_path']}"
 
 
+def _is_blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _meter_multiplier(value: Any) -> float:
+    if _is_blank(value):
+        return DEFAULT_MULTIPLIER
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ConfigurationError("multiplier")
+    try:
+        multiplier = float(value)
+    except (ValueError, OverflowError) as err:
+        raise ConfigurationError("multiplier") from err
+    if not isfinite(multiplier) or multiplier <= 0:
+        raise ConfigurationError("multiplier")
+    return multiplier
+
+
 def meter_data(values: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate address, model and the optional eight-digit header ID."""
+    """Validate address, model, optional header ID and reading multiplier."""
     name = str(values.get("name") or "").strip()
     if not name:
         raise ConfigurationError("name")
@@ -187,8 +213,18 @@ def meter_data(values: Mapping[str, Any]) -> dict[str, Any]:
     mbus_id = "" if raw_id is None else str(raw_id).strip()
     if mbus_id and not re.fullmatch(r"[0-9]{1,8}", mbus_id):
         raise ConfigurationError("mbus_id")
-    return {"name": name, "address": address, "model": model,
-            "mbus_id": mbus_id.zfill(8) if mbus_id else None}
+    multiplier = _meter_multiplier(values.get("multiplier"))
+    multiplier_target = values.get("multiplier_target", DEFAULT_MULTIPLIER_TARGET)
+    if multiplier_target not in MULTIPLIER_TARGETS:
+        raise ConfigurationError("multiplier_target")
+    return {
+        "name": name,
+        "address": address,
+        "model": model,
+        "mbus_id": mbus_id.zfill(8) if mbus_id else None,
+        "multiplier": multiplier,
+        "multiplier_target": multiplier_target,
+    }
 
 
 @contextmanager
@@ -265,6 +301,15 @@ def _workbook_model(value: Any) -> str:
     return code[:3] if _TYPE_CODE.fullmatch(code) else code
 
 
+def _workbook_multiplier(value: Any) -> tuple[Any, str]:
+    """Read Energy 2 annotations alongside ordinary numeric workbook cells."""
+    if isinstance(value, str):
+        label = " ".join(_DIRECTION_MARKS.sub("", normalize("NFKC", value)).split())
+        if match := _ENERGY2_MULTIPLIER.fullmatch(label):
+            return match.group("factor") or DEFAULT_MULTIPLIER, "energy2"
+    return value, DEFAULT_MULTIPLIER_TARGET
+
+
 def _workbook_rows(sheet) -> WorkbookImport | None:
     # Read the worksheet's cells even if its stored dimensions are inaccurate.
     sheet.reset_dimensions()
@@ -297,15 +342,21 @@ def _workbook_rows(sheet) -> WorkbookImport | None:
         if row > _MAX_WORKSHEET_ROWS:
             raise WorkbookError("file_too_large")
         fields = {key: cells[column] for key, column in headings.items()}
-        if all(value is None or (isinstance(value, str) and not value.strip()) for value in fields.values()):
+        if all(_is_blank(value) for value in fields.values()):
             continue
         if len(meters) + len(issues) >= _MAX_ROSTER_ROWS:
             raise WorkbookError("file_too_large")
         fields["model"] = _workbook_model(fields["model"])
+        raw_multiplier = fields.get("multiplier")
+        fields["multiplier"], fields["multiplier_target"] = _workbook_multiplier(raw_multiplier)
         try:
             meter = meter_data(fields)
         except ConfigurationError as err:
             issues.append(WorkbookIssue(sheet.title, row, "invalid_row", err.field))
         else:
-            meters.append(WorkbookMeter(meter, sheet.title, row))
+            meters.append(
+                WorkbookMeter(
+                    meter, sheet.title, row, multiplier_provided=not _is_blank(raw_multiplier)
+                )
+            )
     return WorkbookImport(meters, issues)
